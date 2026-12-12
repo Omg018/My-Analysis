@@ -15,8 +15,8 @@ services:
     runtime: node
     plan: free
     rootDir: backend
-    buildCommand: npm install && node scripts/use-postgres-schema.mjs && npx prisma generate --schema prisma/schema.postgres.prisma && npm run build
-    startCommand: npx prisma db push --schema prisma/schema.postgres.prisma && npm start
+    buildCommand: npm install && node scripts/use-postgres-schema.mjs && node node_modules/prisma/build/index.js generate --schema prisma/schema.postgres.prisma && node node_modules/typescript/bin/tsc
+    startCommand: node node_modules/prisma/build/index.js db push --schema prisma/schema.postgres.prisma && node dist/server.js
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL

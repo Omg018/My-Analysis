@@ -53,8 +53,8 @@ Use this if you specifically want Firebase for the UI.
 
 1. **Neon** – create a project at https://neon.tech and copy the connection string.
 2. **Render** – create a Web Service from the repo with root dir `backend`:
-   - Build: `npm install && node scripts/use-postgres-schema.mjs && npx prisma generate --schema prisma/schema.postgres.prisma && npm run build`
-   - Start: `npx prisma db push --schema prisma/schema.postgres.prisma && npm start`
+   - Build: `npm install && node scripts/use-postgres-schema.mjs && node node_modules/prisma/build/index.js generate --schema prisma/schema.postgres.prisma && node node_modules/typescript/bin/tsc`
+   - Start: `node node_modules/prisma/build/index.js db push --schema prisma/schema.postgres.prisma && node dist/server.js`
    - Env: `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN=https://<your-firebase-project>.web.app`
 3. **Firebase**:
    ```powershell
