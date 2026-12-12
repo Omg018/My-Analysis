@@ -1,0 +1,505 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Plus, Eye, CheckCircle2, Trash2, Pencil } from 'lucide-react';
+import { apiRequest } from '../api/client';
+import { useApp } from '../context/AppContext';
+import { DataTable, ColumnDef } from '../components/ui/DataTable';
+import { Modal } from '../components/ui/Modal';
+import { StatusBadge } from '../components/ui/StatusBadge';
+
+export interface ClientRow {
+  id: string;
+  clientCode: string;
+  companyName: string;
+  ownerName?: string;
+  primaryMobile: string;
+  email?: string;
+  city?: string;
+  state?: string;
+  country: string;
+  googleMapsUrl?: string | null;
+  distanceKm?: number | null;
+  travelTimeMinutes?: number | null;
+  locationType?: string;
+  businessCategory: string;
+  customCategory?: string;
+  clientSize: string;
+  isLead: boolean;
+  status: string;
+  leadSource: string;
+  creditLimit: number;
+  totalBilled: number;
+  outstandingBalance: number;
+  assignedSalesperson?: { id: string; fullName: string } | null;
+}
+
+const CATEGORIES = [
+  'RETAIL_SHOP', 'MEDICAL_STORE', 'JEWELLERY_SHOP', 'HOTEL_RESTAURANT',
+  'CONSTRUCTION_COMPANY', 'ELECTRICAL_SHOP', 'FOOTWEAR_SHOP', 'GRAPHICS_PRINTING_SHOP',
+  'SUPERMARKET_GROCERY', 'MANUFACTURING', 'WHOLESALER_DISTRIBUTOR',
+  'EDUCATIONAL_INSTITUTION', 'INDIVIDUAL_CUSTOMER', 'OTHER',
+];
+
+const LEAD_SOURCES = [
+  'GOOGLE_MAPS', 'DIRECT_VISIT', 'WEBSITE', 'REFERRAL', 'WHATSAPP',
+  'INSTAGRAM', 'FACEBOOK', 'LINKEDIN', 'COLD_CALLING', 'EXISTING_CUSTOMER',
+  'ADVERTISEMENT', 'OTHER',
+];
+
+const STATUSES = [
+  'NEW_LEAD', 'CONTACTED', 'INTERESTED', 'MEETING_SCHEDULED', 'DEMO_GIVEN',
+  'QUOTATION_SENT', 'NEGOTIATION', 'CONVERTED_CUSTOMER', 'NOT_INTERESTED',
+  'LOST', 'FOLLOW_UP_REQUIRED',
+];
+
+export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
+  const { formatMoney, notify, settings } = useApp();
+  const [clients, setClients] = useState<ClientRow[]>([]);
+  const [employees, setEmployees] = useState<{ id: string; fullName: string }[]>([]);
+  const [partners, setPartners] = useState<{ id: string; name: string; shopName?: string }[]>([]);
+  const [campaigns, setCampaigns] = useState<{ id: string; name: string }[]>([]);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [catFilter, setCatFilter] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const makeBlankForm = () => ({
+    companyName: '',
+    ownerName: '',
+    contactPerson: '',
+    primaryMobile: '',
+    alternateMobile: '',
+    whatsappNumber: '',
+    email: '',
+    website: '',
+    gstin: '',
+    pan: '',
+    businessType: '',
+    industry: '',
+    businessDescription: '',
+    fullAddress: '',
+    area: '',
+    city: '',
+    district: '',
+    state: 'Karnataka',
+    country: 'India',
+    pinCode: '',
+    googleMapsUrl: '',
+    latitude: '',
+    longitude: '',
+    distanceKm: 0,
+    travelTimeMinutes: 0,
+    locationType: 'SAME_CITY',
+    marketScope: 'LOCAL',
+    clientSize: 'SMALL',
+    businessCategory: 'RETAIL_SHOP',
+    customCategory: '',
+    isLead: leadsOnly,
+    status: leadsOnly ? 'NEW_LEAD' : 'CONVERTED_CUSTOMER',
+    leadSource: 'DIRECT_VISIT',
+    creditLimit: 0,
+    creditPeriodDays: 30,
+    assignedSalespersonId: '',
+    assignedDeveloperId: '',
+    referralPartnerId: '',
+    campaignId: '',
+    notes: '',
+  });
+  const [form, setForm] = useState(makeBlankForm);
+
+  const loadData = async () => {
+    const params = new URLSearchParams();
+    if (leadsOnly) params.set('isLead', 'true');
+    if (statusFilter) params.set('status', statusFilter);
+    if (catFilter) params.set('category', catFilter);
+    const res = await apiRequest<{ items: ClientRow[] }>(`/clients?${params.toString()}`);
+    setClients(res.items);
+  };
+
+  useEffect(() => {
+    loadData();
+    apiRequest<{ id: string; fullName: string }[]>('/employees').then(setEmployees).catch(() => {});
+    apiRequest<{ id: string; name: string; shopName?: string }[]>('/commissions/partners').then(setPartners).catch(() => {});
+    apiRequest<{ id: string; name: string }[]>('/marketing/campaigns').then(setCampaigns).catch(() => {});
+  }, [leadsOnly, statusFilter, catFilter]);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(makeBlankForm());
+    setModalOpen(true);
+  };
+
+  const openEdit = (r: ClientRow) => {
+    const row = r as any;
+    setEditingId(r.id);
+    setForm((prev: any) => ({
+      ...prev,
+      ...row,
+      email: row.email || '',
+      googleMapsUrl: row.googleMapsUrl || '',
+      latitude: row.latitude ?? '',
+      longitude: row.longitude ?? '',
+      distanceKm: row.distanceKm || 0,
+      travelTimeMinutes: row.travelTimeMinutes || 0,
+      locationType: row.locationType || 'SAME_CITY',
+      assignedSalespersonId: r.assignedSalesperson?.id || '',
+    }));
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      ...form,
+      latitude: form.latitude === '' || form.latitude === null ? null : Number(form.latitude),
+      longitude: form.longitude === '' || form.longitude === null ? null : Number(form.longitude),
+      distanceKm: Number(form.distanceKm) || 0,
+      travelTimeMinutes: Number(form.travelTimeMinutes) || 0,
+      creditLimit: Number(form.creditLimit) || 0,
+      creditPeriodDays: Number(form.creditPeriodDays) || 30,
+      assignedSalespersonId: form.assignedSalespersonId || null,
+      assignedDeveloperId: form.assignedDeveloperId || null,
+      referralPartnerId: form.referralPartnerId || null,
+      campaignId: form.campaignId || null,
+    };
+    try {
+      if (editingId) {
+        await apiRequest(`/clients/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        notify('Client updated successfully');
+      } else {
+        await apiRequest('/clients', { method: 'POST', body: JSON.stringify(payload) });
+        notify(leadsOnly ? 'Lead registered successfully' : 'Client registered successfully');
+      }
+      setModalOpen(false);
+      setEditingId(null);
+      setForm(makeBlankForm());
+      loadData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : `Failed to ${editingId ? 'update' : 'create'} client`, 'error');
+    }
+  };
+
+  const handleConvert = async (id: string) => {
+    try {
+      await apiRequest(`/clients/${id}/convert`, { method: 'POST', body: JSON.stringify({}) });
+      notify('Lead converted to active customer');
+      loadData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to convert lead', 'error');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Move this record to trash?')) return;
+    await apiRequest(`/clients/${id}`, { method: 'DELETE' });
+    notify('Moved to trash', 'info');
+    loadData();
+  };
+
+  const columns: ColumnDef<ClientRow>[] = [
+    {
+      key: 'clientCode',
+      header: 'ID',
+      render: (r) => <span className="font-mono text-xs font-semibold text-brand-600">{r.clientCode}</span>,
+      sortValue: (r) => r.clientCode,
+      csvValue: (r) => r.clientCode,
+    },
+    {
+      key: 'companyName',
+      header: 'Company / Shop',
+      render: (r) => (
+        <div>
+          <Link to={`/clients/${r.id}`} className="font-semibold hover:text-brand-600">
+            {r.companyName}
+          </Link>
+          <p className="text-xs text-slate-400">{r.ownerName || r.primaryMobile}</p>
+        </div>
+      ),
+      sortValue: (r) => r.companyName,
+      csvValue: (r) => r.companyName,
+    },
+    {
+      key: 'category',
+      header: 'Category',
+      render: (r) => (
+        <span className="text-xs">{(r.customCategory || r.businessCategory).replace(/_/g, ' ')}</span>
+      ),
+      csvValue: (r) => r.customCategory || r.businessCategory,
+    },
+    {
+      key: 'location',
+      header: 'Location',
+      render: (r) => <span className="text-xs">{[r.city, r.state].filter(Boolean).join(', ') || r.country}</span>,
+      csvValue: (r) => [r.city, r.state, r.country].filter(Boolean).join(', '),
+    },
+    {
+      key: 'distance',
+      header: 'Distance',
+      render: (r) => (
+        <span className="text-xs">
+          {r.distanceKm ? `${r.distanceKm} KM` : '-'}
+          {r.travelTimeMinutes ? <span className="text-slate-400"> · {r.travelTimeMinutes} min</span> : null}
+        </span>
+      ),
+      sortValue: (r) => r.distanceKm || 0,
+      csvValue: (r) => r.distanceKm || 0,
+    },
+    {
+      key: 'leadSource',
+      header: 'Source',
+      render: (r) => <span className="text-xs">{r.leadSource.replace(/_/g, ' ')}</span>,
+      csvValue: (r) => r.leadSource,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (r) => <StatusBadge status={r.status} />,
+      csvValue: (r) => r.status,
+    },
+    {
+      key: 'outstanding',
+      header: 'Outstanding',
+      align: 'right',
+      render: (r) => (
+        <span className={`font-semibold ${r.outstandingBalance > 0 ? 'text-amber-600' : 'text-slate-500'}`}>
+          {formatMoney(r.outstandingBalance)}
+        </span>
+      ),
+      sortValue: (r) => r.outstandingBalance,
+      csvValue: (r) => r.outstandingBalance,
+    },
+  ];
+
+  const allCategories = [...CATEGORIES, ...(settings?.customClientCategories || [])];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">{leadsOnly ? 'Leads Pipeline' : 'CRM & Clients'}</h1>
+          <p className="text-xs text-slate-500">
+            {leadsOnly
+              ? 'Manage prospective leads, track statuses, and confirm conversions.'
+              : 'Complete customer directory with location intelligence, credit limits & 360° profiles.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-900"
+          >
+            <option value="">All Statuses</option>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
+            ))}
+          </select>
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-900"
+          >
+            <option value="">All Categories</option>
+            {allCategories.map((c) => (
+              <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
+            ))}
+          </select>
+          <button
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm"
+          >
+            <Plus className="w-4 h-4" /> {leadsOnly ? 'Add Lead' : 'Add Client / Lead'}
+          </button>
+        </div>
+      </div>
+
+      <DataTable
+        data={clients}
+        columns={columns}
+        searchPlaceholder="Search by ID, company, mobile, city, GSTIN..."
+        searchFilter={(r, q) =>
+          [r.clientCode, r.companyName, r.ownerName, r.primaryMobile, r.city, r.businessCategory]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(q))
+        }
+        exportFilename={leadsOnly ? 'omniverse-leads' : 'omniverse-clients'}
+        actions={(r) => (
+          <div className="inline-flex items-center gap-1.5">
+            {r.isLead && (
+              <button
+                onClick={() => handleConvert(r.id)}
+                title="Confirm Lead Conversion"
+                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+              </button>
+            )}
+            <Link
+              to={`/clients/${r.id}`}
+              title="View 360° Profile"
+              className="p-1.5 rounded-lg text-brand-600 hover:bg-brand-50 dark:hover:bg-navy-800"
+            >
+              <Eye className="w-4 h-4" />
+            </Link>
+            <button
+              onClick={() => openEdit(r)}
+              title="Edit Client"
+              className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => handleDelete(r.id)}
+              title="Move to Trash"
+              className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      />
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editingId ? 'Edit Client / Lead' : leadsOnly ? 'Register New Lead' : 'Register Client / Prospective Lead'}
+        subtitle={editingId ? 'Update any detail – including the Google Maps link and distance.' : 'Unique Client ID is generated automatically. Leads remain leads until confirmed.'}
+        maxWidth="max-w-4xl"
+      >
+        <form onSubmit={handleSubmit} className="space-y-5 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Input label="Company / Shop / Customer Name *" required value={form.companyName} onChange={(v) => setForm({ ...form, companyName: v })} />
+            <Input label="Owner Name" value={form.ownerName} onChange={(v) => setForm({ ...form, ownerName: v })} />
+            <Input label="Contact Person" value={form.contactPerson} onChange={(v) => setForm({ ...form, contactPerson: v })} />
+            <Input label="Primary Mobile *" required value={form.primaryMobile} onChange={(v) => setForm({ ...form, primaryMobile: v })} />
+            <Input label="WhatsApp Number" value={form.whatsappNumber} onChange={(v) => setForm({ ...form, whatsappNumber: v })} />
+            <Input label="Email Address" type="email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
+            <Input label="GSTIN" value={form.gstin} onChange={(v) => setForm({ ...form, gstin: v })} />
+            <Input label="PAN (Optional)" value={form.pan} onChange={(v) => setForm({ ...form, pan: v })} />
+            <Input label="Website" value={form.website} onChange={(v) => setForm({ ...form, website: v })} />
+          </div>
+
+          <div className="border-t border-slate-200 dark:border-navy-700 pt-4">
+            <p className="font-semibold text-sm mb-3">Location & Distance</p>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className="md:col-span-2">
+                <Input label="Full Address" value={form.fullAddress} onChange={(v) => setForm({ ...form, fullAddress: v })} />
+              </div>
+              <Input label="Area / Locality" value={form.area} onChange={(v) => setForm({ ...form, area: v })} />
+              <Input label="PIN Code" value={form.pinCode} onChange={(v) => setForm({ ...form, pinCode: v })} />
+              <Input label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} />
+              <Input label="District" value={form.district} onChange={(v) => setForm({ ...form, district: v })} />
+              <Input label="State" value={form.state} onChange={(v) => setForm({ ...form, state: v })} />
+              <Input label="Country" value={form.country} onChange={(v) => setForm({ ...form, country: v })} />
+              <Input label="Google Maps URL / Coords" value={form.googleMapsUrl} onChange={(v) => setForm({ ...form, googleMapsUrl: v })} />
+              <Input label="Latitude (for map pin)" type="number" value={String(form.latitude ?? '')} onChange={(v) => setForm({ ...form, latitude: v })} />
+              <Input label="Longitude (for map pin)" type="number" value={String(form.longitude ?? '')} onChange={(v) => setForm({ ...form, longitude: v })} />
+              <Input label="Distance from HQ (KM)" type="number" value={String(form.distanceKm)} onChange={(v) => setForm({ ...form, distanceKm: Number(v) })} />
+              <Input label="Travel Time (min)" type="number" value={String(form.travelTimeMinutes)} onChange={(v) => setForm({ ...form, travelTimeMinutes: Number(v) })} />
+              <Select label="Location Type" value={form.locationType} onChange={(v) => setForm({ ...form, locationType: v })} options={['SAME_CITY', 'NEARBY_CITY', 'OUT_OF_CITY', 'OUT_OF_STATE', 'OUT_OF_COUNTRY']} />
+              <Select label="Market Scope" value={form.marketScope} onChange={(v) => setForm({ ...form, marketScope: v })} options={['LOCAL', 'DOMESTIC', 'INTERNATIONAL']} />
+            </div>
+          </div>
+
+          <div className="border-t border-slate-200 dark:border-navy-700 pt-4">
+            <p className="font-semibold text-sm mb-3">Classification, CRM & Credit</p>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <Select label="Business Category" value={form.businessCategory} onChange={(v) => setForm({ ...form, businessCategory: v })} options={allCategories} />
+              <Input label="Custom Category (if Other)" value={form.customCategory} onChange={(v) => setForm({ ...form, customCategory: v })} />
+              <Select label="Client Size" value={form.clientSize} onChange={(v) => setForm({ ...form, clientSize: v })} options={['SMALL', 'MEDIUM', 'LARGE', 'ENTERPRISE']} />
+              <Select label="Lead Source" value={form.leadSource} onChange={(v) => setForm({ ...form, leadSource: v })} options={LEAD_SOURCES} />
+              <Select label="CRM Status" value={form.status} onChange={(v) => setForm({ ...form, status: v, isLead: v !== 'CONVERTED_CUSTOMER' })} options={STATUSES} />
+              <Input label="Credit Limit (₹)" type="number" value={String(form.creditLimit)} onChange={(v) => setForm({ ...form, creditLimit: Number(v) })} />
+              <Input label="Credit Period (Days)" type="number" value={String(form.creditPeriodDays)} onChange={(v) => setForm({ ...form, creditPeriodDays: Number(v) })} />
+              <div>
+                <label className="block font-medium mb-1">Assigned Salesperson</label>
+                <select value={form.assignedSalespersonId} onChange={(e) => setForm({ ...form, assignedSalespersonId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                  <option value="">Unassigned</option>
+                  {employees.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Referral Partner</label>
+                <select value={form.referralPartnerId} onChange={(e) => setForm({ ...form, referralPartnerId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                  <option value="">None</option>
+                  {partners.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.shopName || 'Partner'})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Marketing Campaign</label>
+                <select value={form.campaignId} onChange={(e) => setForm({ ...form, campaignId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                  <option value="">None</option>
+                  {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-navy-700">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-navy-700">
+              Cancel
+            </button>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-semibold">
+              Save Record
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+function Input({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  required = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  required?: boolean;
+}) {
+  return (
+    <div>
+      <label className="block font-medium mb-1">{label}</label>
+      <input
+        type={type}
+        required={required}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 focus:outline-none focus:ring-2 focus:ring-brand-500"
+      />
+    </div>
+  );
+}
+
+function Select({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: readonly string[];
+}) {
+  return (
+    <div>
+      <label className="block font-medium mb-1">{label}</label>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950"
+      >
+        {options.map((o) => (
+          <option key={o} value={o}>{o.replace(/_/g, ' ')}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+

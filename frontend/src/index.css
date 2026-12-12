@@ -1,0 +1,167 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 dark:bg-navy-950 dark:text-slate-100;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-slate-300 dark:bg-navy-600 rounded-full;
+}
+
+/* ============================================================
+   Enterprise A4 print pipeline
+   - The preview is a real 210mm x 297mm sheet on screen.
+   - On print, the app behind the modal (#root) is removed and
+     only the document sheet is sent to the printer, so output is
+     never a clipped "floating window".
+   ============================================================ */
+
+@page {
+  size: A4 portrait;
+  margin: 14mm 12mm 16mm 12mm;
+}
+
+/* On-screen A4 preview */
+.print-sheet {
+  width: 210mm;
+  min-height: 297mm;
+  padding: 14mm 12mm 16mm;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* Compact receipt preview (print size is still controlled by @page) */
+.print-sheet.receipt-sheet {
+  width: 105mm;
+  min-height: auto;
+}
+
+/* Black & white printer mode (reflected in the preview and in print) */
+.print-bw,
+.print-bw * {
+  color: #000000 !important;
+  border-color: #333333 !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.print-bw.print-sheet {
+  background-color: #ffffff !important;
+}
+
+.print-bw thead th {
+  background-color: #eeeeee !important;
+}
+
+.print-bw img {
+  filter: grayscale(100%) !important;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Hide the whole application while a document preview is open */
+  html.printing-doc #root {
+    display: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  /* The modal shell must stop being a fixed, scrolling overlay */
+  .print-root {
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* A4 page margins come from @page, not from the sheet padding */
+  .print-sheet,
+  .print-sheet.receipt-sheet {
+    width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 10.5px;
+  }
+
+  .print-sheet img {
+    max-width: 100% !important;
+  }
+
+  .print-sheet a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+
+  /* Tables: repeat headers on every page, keep rows intact, never overflow */
+  table.print-table {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-collapse: collapse;
+    table-layout: auto;
+  }
+
+  table.print-table thead {
+    display: table-header-group;
+  }
+
+  table.print-table tfoot {
+    display: table-footer-group;
+  }
+
+  table.print-table tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  table.print-table th,
+  table.print-table td {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    padding: 4px 7px !important;
+  }
+
+  /* Keep logical blocks (header, totals, signature) on one page */
+  .print-block {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

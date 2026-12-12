@@ -1,0 +1,763 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  fullName     String
+  role         String    @default("SUPER_ADMIN") // SUPER_ADMIN, ADMIN, ACCOUNTANT, SALES_MANAGER, SALES_EXECUTIVE, DEVELOPER, MARKETER, HR_MANAGER
+  isActive     Boolean   @default(true)
+  mustChangePassword Boolean @default(false)
+  employeeId   String?   @unique
+  employee     Employee? @relation(fields: [employeeId], references: [id])
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  auditLogs       AuditLog[]
+  statusChanges   ClientStatusHistory[]
+  interactions    ClientInteraction[]
+  followUps       FollowUp[]
+  quotations      Quotation[]
+  invoices        Invoice[]
+  payments        Payment[]
+  expenses        Expense[]
+  uploadedDocs    ClientDocument[]
+  backups         BackupRecord[]
+  notifications   Notification[]
+}
+
+model BusinessSettings {
+  id                     String   @id @default("default")
+  companyName            String   @default("Omniverse Logix")
+  tagline                String   @default("Software, Digital Solutions & Enterprise Intelligence")
+  logoUrl                String?
+  signatureUrl           String?
+  address                String   @default("Tech Hub, MG Road, Bengaluru, Karnataka - 560001, India")
+  city                   String   @default("Bengaluru")
+  state                  String   @default("Karnataka")
+  country                String   @default("India")
+  phone                  String   @default("+91 98765 43210")
+  email                  String   @default("contact@omniverselogix.com")
+  website                String   @default("https://omniverselogix.com")
+  googleMapsUrl          String?
+  gstin                  String   @default("29AABCO1234F1Z5")
+  pan                    String   @default("AABCO1234F")
+  bankName               String   @default("HDFC Bank")
+  bankAccountNumber      String   @default("50200012345678")
+  bankIfsc               String   @default("HDFC0000123")
+  bankBranch             String   @default("MG Road Branch")
+  upiId                  String   @default("omniverselogix@hdfcbank")
+  defaultGstRate         Decimal  @default(18)
+  defaultPaymentTerms    String   @default("50% Advance, 50% upon delivery. Due within 15 days.")
+  defaultTermsConditions String   @default("1. All disputes subject to local jurisdiction.\n2. Software license activated upon payment clearance.\n3. GST extra as applicable.")
+  clientPrefix           String   @default("OL-C")
+  quotationPrefix        String   @default("OL-Q")
+  poPrefix               String   @default("OL-PO")
+  invoicePrefix          String   @default("OL-INV")
+  receiptPrefix          String   @default("OL-REC")
+  projectPrefix          String   @default("OL-PRJ")
+  employeePrefix         String   @default("OL-EMP")
+  expensePrefix          String   @default("OL-EXP")
+  commissionPrefix       String   @default("OL-COM")
+  payrollPrefix          String   @default("OL-PAY")
+  financialYearStartMonth Int     @default(4) // April = 4 (Indian FY April-March)
+  defaultCurrency        String   @default("INR")
+  supportedCurrencies    String   @default("[\"INR\",\"USD\",\"EUR\",\"GBP\"]")
+  customClientCategories String   @default("[]")
+  customProductCategories String  @default("[]")
+  customExpenseCategories String  @default("[]")
+  commissionRulesJson    String   @default("{\"requirePaidInvoice\":true,\"allowRecurring\":true,\"preventDuplicates\":true,\"defaultReferralPercent\":10}")
+  discountSettingsJson   String   @default("{\"maxDiscountPercentWithoutApproval\":15}")
+  updatedAt              DateTime @updatedAt
+}
+
+model Client {
+  id                  String    @id @default(cuid())
+  clientCode          String    @unique
+  companyName         String
+  ownerName           String?
+  contactPerson       String?
+  primaryMobile       String
+  alternateMobile     String?
+  whatsappNumber      String?
+  email               String?
+  website             String?
+  gstin               String?
+  pan                 String?
+  businessType        String?
+  industry            String?
+  businessDescription String?
+
+  // Location
+  fullAddress         String?
+  area                String?
+  city                String?
+  district            String?
+  state               String?
+  country             String    @default("India")
+  pinCode             String?
+  googleMapsUrl       String?
+  latitude            Float?
+  longitude           Float?
+  distanceKm          Float?
+  travelTimeMinutes   Int?
+  locationType        String    @default("SAME_CITY") // SAME_CITY, NEARBY_CITY, OUT_OF_CITY, OUT_OF_STATE, OUT_OF_COUNTRY
+  marketScope         String    @default("LOCAL") // LOCAL, DOMESTIC, INTERNATIONAL
+
+  // Classification
+  clientSize          String    @default("SMALL") // SMALL, MEDIUM, LARGE, ENTERPRISE
+  businessCategory    String    @default("OTHER")
+  customCategory      String?
+
+  // CRM & Conversion
+  isLead              Boolean   @default(true)
+  status              String    @default("NEW_LEAD") // NEW_LEAD, CONTACTED, INTERESTED, MEETING_SCHEDULED, DEMO_GIVEN, QUOTATION_SENT, NEGOTIATION, CONVERTED_CUSTOMER, NOT_INTERESTED, LOST, FOLLOW_UP_REQUIRED
+  leadSource          String    @default("DIRECT_VISIT") // GOOGLE_MAPS, DIRECT_VISIT, WEBSITE, REFERRAL, WHATSAPP, INSTAGRAM, FACEBOOK, LINKEDIN, COLD_CALLING, EXISTING_CUSTOMER, ADVERTISEMENT, OTHER
+  conversionDate      DateTime?
+  notes               String?
+
+  // Credit Management
+  creditLimit         Decimal   @default(0)
+  creditPeriodDays    Int       @default(30)
+
+  // Assignments & Attribution
+  assignedSalespersonId String?
+  assignedSalesperson   Employee? @relation("ClientSalesperson", fields: [assignedSalespersonId], references: [id])
+  assignedDeveloperId   String?
+  assignedDeveloper     Employee? @relation("ClientDeveloper", fields: [assignedDeveloperId], references: [id])
+  referralPartnerId     String?
+  referralPartner       ReferralPartner? @relation(fields: [referralPartnerId], references: [id])
+  campaignId            String?
+  campaign              Campaign? @relation(fields: [campaignId], references: [id])
+
+  isDeleted           Boolean   @default(false)
+  deletedAt           DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  statusHistory       ClientStatusHistory[]
+  interactions        ClientInteraction[]
+  followUps           FollowUp[]
+  documents           ClientDocument[]
+  softwareAllocations ClientSoftware[]
+  quotations          Quotation[]
+  purchaseOrders      PurchaseOrder[]
+  invoices            Invoice[]
+  payments            Payment[]
+  projects            Project[]
+  commissions         Commission[]
+}
+
+model ClientStatusHistory {
+  id          String   @id @default(cuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  fromStatus  String?
+  toStatus    String
+  note        String?
+  changedById String?
+  changedBy   User?    @relation(fields: [changedById], references: [id])
+  createdAt   DateTime @default(now())
+}
+
+model ClientInteraction {
+  id               String    @id @default(cuid())
+  clientId         String
+  client           Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  type             String    // CALL, MEETING, EMAIL, WHATSAPP, NOTE, SUPPORT
+  subject          String
+  summary          String?
+  outcome          String?
+  interactionDate  DateTime  @default(now())
+  nextFollowUpDate DateTime?
+  createdById      String?
+  createdBy        User?     @relation(fields: [createdById], references: [id])
+  createdAt        DateTime  @default(now())
+}
+
+model FollowUp {
+  id           String    @id @default(cuid())
+  clientId     String
+  client       Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  assignedToId String?
+  assignedTo   Employee? @relation(fields: [assignedToId], references: [id])
+  createdById  String?
+  createdBy    User?     @relation(fields: [createdById], references: [id])
+  type         String    @default("FOLLOW_UP") // FOLLOW_UP, MEETING, DEMO, QUOTATION, PAYMENT, LICENSE_EXPIRY, MAINTENANCE, BIRTHDAY
+  title        String
+  description  String?
+  dueDate      DateTime
+  priority     String    @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  status       String    @default("PENDING") // PENDING, COMPLETED, CANCELLED
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model ClientDocument {
+  id           String   @id @default(cuid())
+  clientId     String
+  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  title        String
+  fileName     String
+  filePath     String
+  mimeType     String?
+  sizeBytes    Int?
+  uploadedById String?
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime @default(now())
+}
+
+model Product {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  name           String
+  category       String   // SOFTWARE, DIGITAL_SERVICE
+  subCategory    String   // JEWELLERY_ERP, HOTEL_POS, WEBSITE_DEVELOPMENT, etc.
+  description    String?
+  basePrice      Decimal  @default(0)
+  gstRate        Decimal  @default(18)
+  defaultVersion String?  @default("1.0.0")
+  isActive       Boolean  @default(true)
+  isDeleted      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  plans               PricingPlan[]
+  clientAllocations   ClientSoftware[]
+  quotationItems      QuotationItem[]
+  purchaseOrderItems  PurchaseOrderItem[]
+  invoiceItems        InvoiceItem[]
+  projects            Project[]
+}
+
+model PricingPlan {
+  id                String   @id @default(cuid())
+  productId         String
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name              String   // BASIC, STANDARD, PRO, BUSINESS, ENTERPRISE, DEMO, CUSTOM
+  displayName       String?
+  featuresJson      String   @default("[]")
+  sellingPrice      Decimal
+  gstRate           Decimal  @default(18)
+  durationDays      Int      @default(365)
+  billingCycle      String   @default("YEARLY") // LIFETIME, MONTHLY, YEARLY, ONE_TIME
+  renewalPrice      Decimal  @default(0)
+  supportPeriodDays Int      @default(365)
+  upgradeNotes      String?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  clientAllocations ClientSoftware[]
+  quotationItems    QuotationItem[]
+  invoiceItems      InvoiceItem[]
+}
+
+model ClientSoftware {
+  id                 String    @id @default(cuid())
+  clientId           String
+  client             Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  productId          String
+  product            Product   @relation(fields: [productId], references: [id])
+  planId             String?
+  plan               PricingPlan? @relation(fields: [planId], references: [id])
+  version            String?
+  planGiven          String    @default("STANDARD") // BASIC, STANDARD, PRO, BUSINESS, ENTERPRISE, DEMO, CUSTOM
+  purchaseType       String    @default("PAID") // DEMO, TRIAL, PAID
+  licenseType        String    @default("YEARLY") // LIFETIME, MONTHLY, YEARLY
+  activationDate     DateTime  @default(now())
+  expiryDate         DateTime?
+  deviceCount        Int       @default(1)
+  userCount          Int       @default(1)
+  installationStatus String    @default("PENDING") // PENDING, IN_PROGRESS, INSTALLED, ACTIVE, SUSPENDED, UNINSTALLED
+  hostingDetails     String?
+  maintenanceStatus  String    @default("ACTIVE") // ACTIVE, EXPIRED, NONE
+  assignedDeveloperId String?
+  assignedDeveloper  Employee? @relation(fields: [assignedDeveloperId], references: [id])
+  projectStatus      String    @default("ACTIVE")
+  sellingPrice       Decimal   @default(0)
+  notes              String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model Quotation {
+  id                 String    @id @default(cuid())
+  quotationNumber    String    @unique
+  clientId           String
+  client             Client    @relation(fields: [clientId], references: [id])
+  issueDate          DateTime  @default(now())
+  expiryDate         DateTime
+  status             String    @default("DRAFT") // DRAFT, SENT, VIEWED, ACCEPTED, REJECTED, EXPIRED, CONVERTED
+  currency           String    @default("INR")
+  exchangeRate       Decimal   @default(1)
+  subtotal           Decimal   @default(0)
+  discountTotal      Decimal   @default(0)
+  discountReason     String?
+  discountApprovedBy String?
+  taxableAmount      Decimal   @default(0)
+  isInterState       Boolean   @default(false)
+  cgstTotal          Decimal   @default(0)
+  sgstTotal          Decimal   @default(0)
+  igstTotal          Decimal   @default(0)
+  totalAmount        Decimal   @default(0)
+  paymentTerms       String?
+  termsAndConditions String?
+  notes              String?
+  createdById        String?
+  createdBy          User?     @relation(fields: [createdById], references: [id])
+  isDeleted          Boolean   @default(false)
+  deletedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  items          QuotationItem[]
+  purchaseOrders PurchaseOrder[]
+  invoices       Invoice[]
+}
+
+model QuotationItem {
+  id              String       @id @default(cuid())
+  quotationId     String
+  quotation       Quotation    @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId       String?
+  product         Product?     @relation(fields: [productId], references: [id])
+  planId          String?
+  plan            PricingPlan? @relation(fields: [planId], references: [id])
+  itemName        String
+  planName        String?
+  description     String?
+  quantity        Decimal      @default(1)
+  unitPrice       Decimal
+  discountAmount  Decimal      @default(0)
+  discountPercent Decimal      @default(0)
+  taxableAmount   Decimal
+  gstRate         Decimal      @default(18)
+  cgst            Decimal      @default(0)
+  sgst            Decimal      @default(0)
+  igst            Decimal      @default(0)
+  totalAmount     Decimal
+}
+
+model PurchaseOrder {
+  id               String    @id @default(cuid())
+  poRecordId       String    @unique
+  customerPoNumber String
+  clientId         String
+  client           Client    @relation(fields: [clientId], references: [id])
+  poDate           DateTime  @default(now())
+  poValidityDate   DateTime?
+  poReference      String?
+  quotationId      String?
+  quotation        Quotation? @relation(fields: [quotationId], references: [id])
+  projectId        String?
+  project          Project?  @relation(fields: [projectId], references: [id])
+  poAmount         Decimal   @default(0)
+  gstAmount        Decimal   @default(0)
+  totalAmount      Decimal   @default(0)
+  documentPath     String?
+  status           String    @default("RECEIVED") // RECEIVED, UNDER_REVIEW, APPROVED, IN_PROGRESS, PARTIALLY_COMPLETED, COMPLETED, CANCELLED
+  notes            String?
+  isDeleted        Boolean   @default(false)
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  items    PurchaseOrderItem[]
+  invoices Invoice[]
+}
+
+model PurchaseOrderItem {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId       String?
+  product         Product?      @relation(fields: [productId], references: [id])
+  itemName        String
+  description     String?
+  quantity        Decimal       @default(1)
+  unitPrice       Decimal
+  gstRate         Decimal       @default(18)
+  totalAmount     Decimal
+}
+
+model Invoice {
+  id                 String    @id @default(cuid())
+  invoiceNumber      String    @unique
+  invoiceType        String    @default("TAX_INVOICE") // TAX_INVOICE, PROFORMA, ADVANCE, FINAL, CREDIT_NOTE, DEBIT_NOTE, RECURRING
+  revenueCategory    String    @default("SOFTWARE_SALES") // SOFTWARE_SALES, WEBSITE_DEVELOPMENT, APPLICATION_DEVELOPMENT, CUSTOM_DEVELOPMENT, HOSTING_REVENUE, MAINTENANCE_REVENUE, RENEWAL_REVENUE, OTHER_REVENUE
+  clientId           String
+  client             Client    @relation(fields: [clientId], references: [id])
+  quotationId        String?
+  quotation          Quotation? @relation(fields: [quotationId], references: [id])
+  purchaseOrderId    String?
+  purchaseOrder      PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  parentInvoiceId    String?
+  parentInvoice      Invoice?  @relation("InvoiceNotes", fields: [parentInvoiceId], references: [id])
+  childNotes         Invoice[] @relation("InvoiceNotes")
+  issueDate          DateTime  @default(now())
+  dueDate            DateTime
+  status             String    @default("ISSUED") // DRAFT, ISSUED, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED
+  currency           String    @default("INR")
+  exchangeRate       Decimal   @default(1)
+  subtotal           Decimal   @default(0)
+  discountTotal      Decimal   @default(0)
+  discountReason     String?
+  discountApprovedBy String?
+  taxableAmount      Decimal   @default(0)
+  isInterState       Boolean   @default(false)
+  cgstTotal          Decimal   @default(0)
+  sgstTotal          Decimal   @default(0)
+  igstTotal          Decimal   @default(0)
+  totalAmount        Decimal   @default(0)
+  paidAmount         Decimal   @default(0)
+  balanceAmount      Decimal   @default(0)
+  paymentTerms       String?
+  notes              String?
+  cancelReason       String?
+  cancelledAt        DateTime?
+  isRecurring        Boolean   @default(false)
+  recurringCycle     String?   // MONTHLY, QUARTERLY, YEARLY
+  nextRecurringDate  DateTime?
+  createdById        String?
+  createdBy          User?     @relation(fields: [createdById], references: [id])
+  isDeleted          Boolean   @default(false)
+  deletedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  items       InvoiceItem[]
+  payments    Payment[]
+  commissions Commission[]
+}
+
+model InvoiceItem {
+  id              String       @id @default(cuid())
+  invoiceId       String
+  invoice         Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId       String?
+  product         Product?     @relation(fields: [productId], references: [id])
+  planId          String?
+  plan            PricingPlan? @relation(fields: [planId], references: [id])
+  itemName        String
+  description     String?
+  quantity        Decimal      @default(1)
+  unitPrice       Decimal
+  discountAmount  Decimal      @default(0)
+  discountPercent Decimal      @default(0)
+  taxableAmount   Decimal
+  gstRate         Decimal      @default(18)
+  cgst            Decimal      @default(0)
+  sgst            Decimal      @default(0)
+  igst            Decimal      @default(0)
+  totalAmount     Decimal
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  receiptNumber   String   @unique
+  clientId        String
+  client          Client   @relation(fields: [clientId], references: [id])
+  invoiceId       String?
+  invoice         Invoice? @relation(fields: [invoiceId], references: [id])
+  paymentDate     DateTime @default(now())
+  amount          Decimal
+  currency        String   @default("INR")
+  paymentMode     String   @default("UPI") // CASH, UPI, BANK_TRANSFER, NEFT, IMPS, CHEQUE, CREDIT, OTHER
+  referenceNumber String?
+  notes           String?
+  isRefund        Boolean  @default(false)
+  recordedById    String?
+  recordedBy      User?    @relation(fields: [recordedById], references: [id])
+  isDeleted       Boolean  @default(false)
+  deletedAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model ReferralPartner {
+  id                    String   @id @default(cuid())
+  name                  String
+  shopName              String?
+  phone                 String
+  email                 String?
+  address               String?
+  partnerType           String   @default("SHOP_OWNER") // SHOP_OWNER, MARKETING_PARTNER, OTHER
+  defaultCommissionType String   @default("PERCENTAGE") // FIXED, PERCENTAGE
+  defaultCommissionRate Decimal  @default(10)
+  notes                 String?
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  clients     Client[]
+  commissions Commission[]
+}
+
+model Commission {
+  id                String           @id @default(cuid())
+  commissionCode    String           @unique
+  recipientType     String           // REFERRAL_PARTNER, EMPLOYEE, MARKETING_PARTNER
+  referralPartnerId String?
+  referralPartner   ReferralPartner? @relation(fields: [referralPartnerId], references: [id])
+  employeeId        String?
+  employee          Employee?        @relation(fields: [employeeId], references: [id])
+  clientId          String
+  client            Client           @relation(fields: [clientId], references: [id])
+  invoiceId         String
+  invoice           Invoice          @relation(fields: [invoiceId], references: [id])
+  commissionType    String           @default("PERCENTAGE") // FIXED, PERCENTAGE
+  rate              Decimal
+  eligibleAmount    Decimal
+  commissionAmount  Decimal
+  isRecurring       Boolean          @default(false)
+  status            String           @default("PENDING") // PENDING, ELIGIBLE, APPROVED, PAID, CANCELLED
+  paidDate          DateTime?
+  paymentReference  String?
+  notes             String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  expense Expense?
+
+  @@unique([invoiceId, recipientType, referralPartnerId])
+  @@unique([invoiceId, recipientType, employeeId])
+}
+
+model Expense {
+  id              String    @id @default(cuid())
+  expenseCode     String    @unique
+  category        String    // EMPLOYEE_SALARIES, DEVELOPER_PAYMENTS, MARKETING, ADVERTISING, HOSTING, DOMAIN, SOFTWARE_SUBSCRIPTIONS, TRAVEL, TRANSPORTATION, INTERNET, OFFICE_EXPENSES, HARDWARE, COMMISSIONS, FREELANCER_PAYMENTS, MISCELLANEOUS
+  title           String
+  description     String?
+  amount          Decimal
+  gstAmount       Decimal   @default(0)
+  totalAmount     Decimal
+  expenseDate     DateTime  @default(now())
+  paymentMode     String    @default("BANK_TRANSFER")
+  vendorName      String?
+  referenceNumber String?
+  projectId       String?
+  project         Project?  @relation(fields: [projectId], references: [id])
+  employeeId      String?
+  employee        Employee? @relation(fields: [employeeId], references: [id])
+  campaignId      String?
+  campaign        Campaign? @relation(fields: [campaignId], references: [id])
+  commissionId    String?   @unique
+  commission      Commission? @relation(fields: [commissionId], references: [id])
+  receiptPath     String?
+  createdById     String?
+  createdBy       User?     @relation(fields: [createdById], references: [id])
+  isDeleted       Boolean   @default(false)
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model Employee {
+  id                   String    @id @default(cuid())
+  employeeCode         String    @unique
+  fullName             String
+  photoUrl             String?
+  phone                String
+  email                String    @unique
+  address              String?
+  roleTitle            String
+  category             String    // SOFTWARE_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER, BACKEND_DEVELOPER, AI_ML_DEVELOPER, ANDROID_DEVELOPER, IOS_DEVELOPER, UI_UX_DESIGNER, DIGITAL_MARKETER, SEO_SPECIALIST, SALES_EXECUTIVE, BDE, CUSTOMER_SUPPORT, ACCOUNTANT, PROJECT_MANAGER, FREELANCER, OTHER
+  department           String    @default("Engineering")
+  joiningDate          DateTime  @default(now())
+  employmentType       String    @default("FULL_TIME") // FULL_TIME, PART_TIME, FREELANCER, CONTRACTOR, COMMISSION_PARTNER
+  paymentStructure     String    @default("FIXED_SALARY") // FIXED_SALARY, FIXED_PROJECT, COMMISSION_BASED, SALARY_PLUS_COMMISSION, HOURLY, FREELANCE_CONTRACT
+  monthlySalary        Decimal   @default(0)
+  hourlyRate           Decimal   @default(0)
+  commissionPercentage Decimal   @default(0)
+  employmentStatus     String    @default("ACTIVE") // ACTIVE, ON_LEAVE, TERMINATED, INACTIVE
+  isDeleted            Boolean   @default(false)
+  deletedAt            DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user                 User?
+  salesClients         Client[]         @relation("ClientSalesperson")
+  devClients           Client[]         @relation("ClientDeveloper")
+  softwareAssignments  ClientSoftware[]
+  followUps            FollowUp[]
+  payrollRecords       PayrollRecord[]
+  commissions          Commission[]
+  expenses             Expense[]
+  managedProjects      Project[]        @relation("ProjectManager")
+  projectAssignments   ProjectAssignment[]
+  assignedTasks        ProjectTask[]
+}
+
+model PayrollRecord {
+  id               String    @id @default(cuid())
+  payrollCode      String    @unique
+  employeeId       String
+  employee         Employee  @relation(fields: [employeeId], references: [id])
+  month            Int
+  year             Int
+  workingDays      Int       @default(26)
+  presentDays      Int       @default(26)
+  leaveDays        Int       @default(0)
+  baseSalary       Decimal   @default(0)
+  incentives       Decimal   @default(0)
+  bonuses          Decimal   @default(0)
+  commissionAmount Decimal   @default(0)
+  deductions       Decimal   @default(0)
+  advanceDeduction Decimal   @default(0)
+  finalPayable     Decimal   @default(0)
+  paymentDate      DateTime?
+  paymentStatus    String    @default("PENDING") // PENDING, PROCESSED, PAID
+  paymentMode      String?
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([employeeId, month, year])
+}
+
+model Project {
+  id                   String    @id @default(cuid())
+  projectCode          String    @unique
+  name                 String
+  clientId             String
+  client               Client    @relation(fields: [clientId], references: [id])
+  productId            String?
+  product              Product?  @relation(fields: [productId], references: [id])
+  projectValue         Decimal   @default(0)
+  startDate            DateTime  @default(now())
+  deadline             DateTime?
+  projectManagerId     String?
+  projectManager       Employee? @relation("ProjectManager", fields: [projectManagerId], references: [id])
+  status               String    @default("PLANNING") // PLANNING, DESIGN, DEVELOPMENT, TESTING, CLIENT_REVIEW, DEPLOYMENT, COMPLETED, ON_HOLD
+  completionPercentage Int       @default(0)
+  description          String?
+  isDeleted            Boolean   @default(false)
+  deletedAt            DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  assignments    ProjectAssignment[]
+  milestones     ProjectMilestone[]
+  tasks          ProjectTask[]
+  expenses       Expense[]
+  purchaseOrders PurchaseOrder[]
+}
+
+model ProjectAssignment {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employeeId    String
+  employee      Employee @relation(fields: [employeeId], references: [id])
+  roleInProject String   @default("Developer") // Developer, Marketer, Designer, QA
+
+  @@unique([projectId, employeeId])
+}
+
+model ProjectMilestone {
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  dueDate     DateTime?
+  isCompleted Boolean   @default(false)
+  completedAt DateTime?
+}
+
+model ProjectTask {
+  id           String    @id @default(cuid())
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  assignedToId String?
+  assignedTo   Employee? @relation(fields: [assignedToId], references: [id])
+  status       String    @default("TODO") // TODO, IN_PROGRESS, REVIEW, DONE
+  priority     String    @default("MEDIUM")
+  dueDate      DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Campaign {
+  id             String    @id @default(cuid())
+  campaignCode   String    @unique
+  name           String
+  leadSource     String    // GOOGLE_MAPS, INSTAGRAM, FACEBOOK, LINKEDIN, ADVERTISEMENT, etc.
+  startDate      DateTime  @default(now())
+  endDate        DateTime?
+  budget         Decimal   @default(0)
+  actualSpend    Decimal   @default(0)
+  status         String    @default("ACTIVE") // PLANNED, ACTIVE, PAUSED, COMPLETED
+  targetCity     String?
+  targetCategory String?
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  clients  Client[]
+  expenses Expense[]
+}
+
+model BusinessOpportunity {
+  id                       String   @id @default(cuid())
+  title                    String
+  industry                 String
+  city                     String
+  state                    String?
+  country                  String   @default("India")
+  estimatedDealValue       Decimal  @default(0)
+  estimatedAcquisitionCost Decimal  @default(0)
+  outreachStatus           String   @default("IDENTIFIED") // IDENTIFIED, RESEARCHING, CONTACTED, PITCHED, WON, DROPPED
+  notes                    String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  type      String   // OVERDUE_PAYMENT, FOLLOW_UP, LICENSE_EXPIRY, CREDIT_LIMIT, SYSTEM
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id])
+  action        String   // CREATE, UPDATE, DELETE, RESTORE, CANCEL, PAYMENT, LOGIN, BACKUP
+  entityType    String
+  entityId      String
+  summary       String
+  oldValuesJson String?
+  newValuesJson String?
+  createdAt     DateTime @default(now())
+}
+
+model BackupRecord {
+  id          String   @id @default(cuid())
+  fileName    String
+  filePath    String
+  sizeBytes   Int
+  backupType  String   @default("MANUAL") // MANUAL, AUTO
+  createdById String?
+  createdBy   User?    @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+}
+

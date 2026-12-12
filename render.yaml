@@ -1,0 +1,46 @@
+# Render Blueprint – deploys the API, the React frontend and a Postgres database together.
+# In Render: New → Blueprint → connect the repo → Apply.
+# It will prompt for the two values marked `sync: false` (CORS origin and API URL).
+
+databases:
+  - name: omniverse-db
+    plan: free
+    databaseName: omniverse
+    user: omniverse
+
+services:
+  # Express API
+  - type: web
+    name: omniverse-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm install && node scripts/use-postgres-schema.mjs && npx prisma generate --schema prisma/schema.postgres.prisma && npm run build
+    startCommand: npx prisma db push --schema prisma/schema.postgres.prisma && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: omniverse-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        sync: false # enter the frontend URL, e.g. https://omniverse-web.onrender.com
+      - key: NODE_VERSION
+        value: 22
+
+  # React static site
+  - type: web
+    name: omniverse-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        sync: false # enter the API URL, e.g. https://omniverse-api.onrender.com/api
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

@@ -1,0 +1,120 @@
+import React, { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { apiRequest } from '../api/client';
+import { useApp } from '../context/AppContext';
+import { DataTable, ColumnDef } from '../components/ui/DataTable';
+import { Modal } from '../components/ui/Modal';
+import { StatusBadge } from '../components/ui/StatusBadge';
+
+const EMP_CATEGORIES = [
+  'SOFTWARE_DEVELOPER', 'FULL_STACK_DEVELOPER', 'FRONTEND_DEVELOPER', 'BACKEND_DEVELOPER',
+  'AI_ML_DEVELOPER', 'ANDROID_DEVELOPER', 'IOS_DEVELOPER', 'UI_UX_DESIGNER',
+  'DIGITAL_MARKETER', 'SEO_SPECIALIST', 'SALES_EXECUTIVE', 'BUSINESS_DEVELOPMENT_EXECUTIVE',
+  'CUSTOMER_SUPPORT', 'ACCOUNTANT', 'PROJECT_MANAGER', 'FREELANCER', 'OTHER',
+];
+
+const PAY_STRUCTURES = [
+  'FIXED_SALARY', 'FIXED_PROJECT', 'COMMISSION_BASED',
+  'SALARY_PLUS_COMMISSION', 'HOURLY', 'FREELANCE_CONTRACT',
+];
+
+export function EmployeesPage() {
+  const { formatMoney, notify } = useApp();
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [form, setForm] = useState({
+    fullName: '',
+    phone: '',
+    email: '',
+    roleTitle: 'Full Stack Developer',
+    category: 'FULL_STACK_DEVELOPER',
+    department: 'Engineering',
+    employmentType: 'FULL_TIME',
+    paymentStructure: 'FIXED_SALARY',
+    monthlySalary: 35000,
+    commissionPercentage: 0,
+  });
+
+  const load = () => apiRequest<any[]>('/employees').then(setEmployees);
+  useEffect(() => { load(); }, []);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiRequest('/employees', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          monthlySalary: Number(form.monthlySalary),
+          commissionPercentage: Number(form.commissionPercentage),
+        }),
+      });
+      notify('Team member added');
+      setModalOpen(false);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to add employee', 'error');
+    }
+  };
+
+  const columns: ColumnDef<any>[] = [
+    { key: 'code', header: 'Emp ID', render: (r) => <span className="font-mono text-xs font-semibold text-brand-600">{r.employeeCode}</span>, csvValue: (r) => r.employeeCode },
+    { key: 'name', header: 'Name & Role', render: (r) => <div><p className="font-semibold">{r.fullName}</p><p className="text-xs text-slate-400">{r.roleTitle} • {r.department}</p></div>, csvValue: (r) => r.fullName },
+    { key: 'type', header: 'Type & Pay', render: (r) => <div className="text-xs"><p>{r.employmentType.replace(/_/g, ' ')}</p><p className="text-slate-400">{r.paymentStructure.replace(/_/g, ' ')}</p></div> },
+    { key: 'salary', header: 'Monthly Base', align: 'right', render: (r) => <span className="font-semibold">{formatMoney(r.monthlySalary)}</span>, csvValue: (r) => r.monthlySalary },
+    { key: 'perf', header: 'Performance', render: (r) => <div className="text-xs"><span>Conv: <b>{r.performance?.leadsConverted || 0}</b></span> • <span>Tasks: <b>{r.performance?.tasksCompleted || 0}</b></span> • <span>Rev: <b>{formatMoney(r.performance?.revenueGenerated || 0)}</b></span></div> },
+    { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.employmentStatus} /> },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Employees, Developers & Contractors</h1>
+          <p className="text-xs text-slate-500">Team directory with 6 payment structures and real conversion/delivery performance tracking.</p>
+        </div>
+        <button onClick={() => setModalOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold">
+          <Plus className="w-4 h-4" /> Add Team Member
+        </button>
+      </div>
+
+      <DataTable
+        data={employees}
+        columns={columns}
+        searchFilter={(r, q) =>
+          r.fullName.toLowerCase().includes(q) ||
+          r.employeeCode.toLowerCase().includes(q) ||
+          r.roleTitle.toLowerCase().includes(q)
+        }
+        exportFilename="omniverse-employees"
+      />
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Employee / Freelancer">
+        <form onSubmit={handleCreate} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <input required placeholder="Full Name *" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            <input required placeholder="Phone *" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            <input required type="email" placeholder="Work Email *" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            <input required placeholder="Role Title *" value={form.roleTitle} onChange={(e) => setForm({ ...form, roleTitle: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+              {EMP_CATEGORIES.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
+            </select>
+            <select value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+              {['FULL_TIME', 'PART_TIME', 'FREELANCER', 'CONTRACTOR', 'COMMISSION_PARTNER'].map((t) => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
+            </select>
+            <select value={form.paymentStructure} onChange={(e) => setForm({ ...form, paymentStructure: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+              {PAY_STRUCTURES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
+            </select>
+            <input type="number" placeholder="Monthly Salary (₹)" value={form.monthlySalary} onChange={(e) => setForm({ ...form, monthlySalary: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Save Member</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+

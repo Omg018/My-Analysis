@@ -1,0 +1,156 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../../config/prisma';
+import { upload } from '../../config/upload';
+import { authenticate, requirePermission, requireRoles } from '../../middleware/auth';
+import { asyncHandler } from '../../middleware/errorHandler';
+import { recordAudit } from '../../utils/audit';
+
+const router = Router();
+
+export async function ensureSettings() {
+  let settings = await prisma.businessSettings.findUnique({ where: { id: 'default' } });
+  if (!settings) {
+    settings = await prisma.businessSettings.create({ data: { id: 'default' } });
+  }
+  return settings;
+}
+
+router.get(
+  '/',
+  authenticate,
+  asyncHandler(async (_req, res) => {
+    const settings = await ensureSettings();
+    res.json({
+      ...settings,
+      defaultGstRate: Number(settings.defaultGstRate),
+      supportedCurrencies: JSON.parse(settings.supportedCurrencies || '["INR"]'),
+      customClientCategories: JSON.parse(settings.customClientCategories || '[]'),
+      customProductCategories: JSON.parse(settings.customProductCategories || '[]'),
+      customExpenseCategories: JSON.parse(settings.customExpenseCategories || '[]'),
+      commissionRules: JSON.parse(settings.commissionRulesJson || '{}'),
+      discountSettings: JSON.parse(settings.discountSettingsJson || '{}'),
+    });
+  })
+);
+
+const updateSettingsSchema = z.object({
+  companyName: z.string().min(1).optional(),
+  tagline: z.string().optional(),
+  address: z.string().optional(),
+  city: z.string().optional(),
+  state: z.string().optional(),
+  country: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+  website: z.string().optional(),
+  googleMapsUrl: z.string().optional().nullable(),
+  gstin: z.string().optional(),
+  pan: z.string().optional(),
+  bankName: z.string().optional(),
+  bankAccountNumber: z.string().optional(),
+  bankIfsc: z.string().optional(),
+  bankBranch: z.string().optional(),
+  upiId: z.string().optional(),
+  defaultGstRate: z.number().min(0).max(100).optional(),
+  defaultPaymentTerms: z.string().optional(),
+  defaultTermsConditions: z.string().optional(),
+  clientPrefix: z.string().optional(),
+  quotationPrefix: z.string().optional(),
+  poPrefix: z.string().optional(),
+  invoicePrefix: z.string().optional(),
+  receiptPrefix: z.string().optional(),
+  projectPrefix: z.string().optional(),
+  employeePrefix: z.string().optional(),
+  expensePrefix: z.string().optional(),
+  commissionPrefix: z.string().optional(),
+  payrollPrefix: z.string().optional(),
+  financialYearStartMonth: z.number().int().min(1).max(12).optional(),
+  defaultCurrency: z.string().optional(),
+  supportedCurrencies: z.array(z.string()).optional(),
+  customClientCategories: z.array(z.string()).optional(),
+  customProductCategories: z.array(z.string()).optional(),
+  customExpenseCategories: z.array(z.string()).optional(),
+  commissionRules: z.record(z.unknown()).optional(),
+  discountSettings: z.record(z.unknown()).optional(),
+});
+
+router.put(
+  '/',
+  authenticate,
+  requirePermission('settings'),
+  requireRoles('SUPER_ADMIN', 'ADMIN'),
+  asyncHandler(async (req, res) => {
+    await ensureSettings();
+    const parsed = updateSettingsSchema.parse(req.body);
+    const {
+      supportedCurrencies,
+      customClientCategories,
+      customProductCategories,
+      customExpenseCategories,
+      commissionRules,
+      discountSettings,
+      ...rest
+    } = parsed;
+
+    const updated = await prisma.businessSettings.update({
+      where: { id: 'default' },
+      data: {
+        ...rest,
+        ...(supportedCurrencies && { supportedCurrencies: JSON.stringify(supportedCurrencies) }),
+        ...(customClientCategories && {
+          customClientCategories: JSON.stringify(customClientCategories),
+        }),
+        ...(customProductCategories && {
+          customProductCategories: JSON.stringify(customProductCategories),
+        }),
+        ...(customExpenseCategories && {
+          customExpenseCategories: JSON.stringify(customExpenseCategories),
+        }),
+        ...(commissionRules && { commissionRulesJson: JSON.stringify(commissionRules) }),
+        ...(discountSettings && { discountSettingsJson: JSON.stringify(discountSettings) }),
+      },
+    });
+
+    await recordAudit({
+      userId: req.user!.id,
+      action: 'UPDATE',
+      entityType: 'BusinessSettings',
+      entityId: 'default',
+      summary: 'Updated business settings & configuration',
+    });
+
+    res.json({
+      ...updated,
+      defaultGstRate: Number(updated.defaultGstRate),
+      supportedCurrencies: JSON.parse(updated.supportedCurrencies || '["INR"]'),
+      customClientCategories: JSON.parse(updated.customClientCategories || '[]'),
+      customProductCategories: JSON.parse(updated.customProductCategories || '[]'),
+      customExpenseCategories: JSON.parse(updated.customExpenseCategories || '[]'),
+      commissionRules: JSON.parse(updated.commissionRulesJson || '{}'),
+      discountSettings: JSON.parse(updated.discountSettingsJson || '{}'),
+    });
+  })
+);
+
+router.post(
+  '/upload/:assetType',
+  authenticate,
+  requireRoles('SUPER_ADMIN', 'ADMIN'),
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+    const url = `/uploads/${req.file.filename}`;
+    const field = String(req.params.assetType) === 'signature' ? 'signatureUrl' : 'logoUrl';
+    await ensureSettings();
+    const updated = await prisma.businessSettings.update({
+      where: { id: 'default' },
+      data: { [field]: url },
+    });
+    res.json({ url, settings: updated });
+  })
+);
+
+export default router;
