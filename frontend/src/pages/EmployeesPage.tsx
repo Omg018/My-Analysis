@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { DataTable, ColumnDef } from '../components/ui/DataTable';
@@ -22,8 +22,9 @@ export function EmployeesPage() {
   const { formatMoney, notify } = useApp();
   const [employees, setEmployees] = useState<any[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const [form, setForm] = useState({
+  const makeBlankForm = () => ({
     fullName: '',
     phone: '',
     email: '',
@@ -35,27 +36,58 @@ export function EmployeesPage() {
     monthlySalary: 35000,
     commissionPercentage: 0,
   });
+  const [form, setForm] = useState(makeBlankForm);
 
   const load = () => apiRequest<any[]>('/employees').then(setEmployees);
   useEffect(() => { load(); }, []);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(makeBlankForm());
+    setModalOpen(true);
+  };
+
+  const openEdit = (r: any) => {
+    setEditingId(r.id);
+    setForm({
+      fullName: r.fullName,
+      phone: r.phone,
+      email: r.email,
+      roleTitle: r.roleTitle,
+      category: r.category,
+      department: r.department,
+      employmentType: r.employmentType,
+      paymentStructure: r.paymentStructure,
+      monthlySalary: r.monthlySalary,
+      commissionPercentage: r.commissionPercentage,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/employees', {
-        method: 'POST',
+      await apiRequest(editingId ? `/employees/${editingId}` : '/employees', {
+        method: editingId ? 'PUT' : 'POST',
         body: JSON.stringify({
           ...form,
           monthlySalary: Number(form.monthlySalary),
           commissionPercentage: Number(form.commissionPercentage),
         }),
       });
-      notify('Team member added');
+      notify(editingId ? 'Team member updated' : 'Team member added');
       setModalOpen(false);
       load();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to add employee', 'error');
+      notify(err instanceof Error ? err.message : 'Failed to save employee', 'error');
     }
+  };
+
+  const handleDelete = async (r: any) => {
+    if (!confirm(`Move ${r.fullName} to trash?`)) return;
+    await apiRequest(`/employees/${r.id}`, { method: 'DELETE' });
+    notify('Team member moved to trash', 'info');
+    load();
   };
 
   const columns: ColumnDef<any>[] = [
@@ -74,7 +106,7 @@ export function EmployeesPage() {
           <h1 className="text-2xl font-bold">Employees, Developers & Contractors</h1>
           <p className="text-xs text-slate-500">Team directory with 6 payment structures and real conversion/delivery performance tracking.</p>
         </div>
-        <button onClick={() => setModalOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold">
+        <button onClick={openCreate} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold">
           <Plus className="w-4 h-4" /> Add Team Member
         </button>
       </div>
@@ -88,10 +120,20 @@ export function EmployeesPage() {
           r.roleTitle.toLowerCase().includes(q)
         }
         exportFilename="omniverse-employees"
+        actions={(r) => (
+          <div className="inline-flex items-center gap-1.5">
+            <button onClick={() => openEdit(r)} title="Edit team member" className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30">
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button onClick={() => handleDelete(r)} title="Move to trash" className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       />
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Employee / Freelancer">
-        <form onSubmit={handleCreate} className="space-y-3 text-xs">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Employee / Freelancer' : 'Add Employee / Freelancer'}>
+        <form onSubmit={handleSave} className="space-y-3 text-xs">
           <div className="grid grid-cols-2 gap-3">
             <input required placeholder="Full Name *" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
             <input required placeholder="Phone *" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
@@ -110,7 +152,7 @@ export function EmployeesPage() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Save Member</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingId ? 'Save Changes' : 'Save Member'}</button>
           </div>
         </form>
       </Modal>

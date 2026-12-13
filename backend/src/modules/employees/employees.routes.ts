@@ -350,4 +350,29 @@ router.post(
   })
 );
 
+router.delete(
+  '/:id',
+  authenticate,
+  requirePermission('employees'),
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.employee.findUnique({ where: { id: String(req.params.id) } });
+    if (!existing) throw new AppError('Employee not found', 404);
+
+    await prisma.employee.update({
+      where: { id: existing.id },
+      data: { isDeleted: true, deletedAt: new Date(), employmentStatus: 'INACTIVE' },
+    });
+
+    await recordAudit({
+      userId: req.user!.id,
+      action: 'DELETE',
+      entityType: 'Employee',
+      entityId: existing.id,
+      summary: `Moved employee ${existing.employeeCode} (${existing.fullName}) to trash`,
+    });
+
+    res.json({ message: 'Employee moved to trash' });
+  })
+);
+
 export default router;

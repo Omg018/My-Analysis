@@ -280,4 +280,29 @@ router.put(
   })
 );
 
+router.delete(
+  '/allocations/:allocationId',
+  authenticate,
+  requirePermission('products'),
+  asyncHandler(async (req, res) => {
+    const allocation = await prisma.clientSoftware.findUnique({
+      where: { id: String(req.params.allocationId) },
+      include: { client: true, product: true },
+    });
+    if (!allocation) throw new AppError('Allocation not found', 404);
+
+    await prisma.clientSoftware.delete({ where: { id: allocation.id } });
+
+    await recordAudit({
+      userId: req.user!.id,
+      action: 'DELETE',
+      entityType: 'ClientSoftware',
+      entityId: allocation.id,
+      summary: `Removed ${allocation.product.name} allocation for ${allocation.client.companyName}`,
+    });
+
+    res.json({ message: 'Allocation removed' });
+  })
+);
+
 export default router;

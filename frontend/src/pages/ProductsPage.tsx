@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Layers, Laptop } from 'lucide-react';
+import { Plus, Layers, Laptop, Pencil, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { Modal } from '../components/ui/Modal';
@@ -26,6 +26,9 @@ export function ProductsPage() {
   const [prodModal, setProdModal] = useState(false);
   const [planModal, setPlanModal] = useState<string | null>(null);
   const [allocModal, setAllocModal] = useState(false);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [editingAllocId, setEditingAllocId] = useState<string | null>(null);
 
   const [prodForm, setProdForm] = useState({
     name: '',
@@ -76,26 +79,73 @@ export function ProductsPage() {
     apiRequest<any[]>('/employees').then(setEmployees).catch(() => {});
   }, []);
 
-  const createProduct = async (e: React.FormEvent) => {
+  const openProductModal = (p?: any) => {
+    if (p) {
+      setEditingProductId(p.id);
+      setProdForm({
+        name: p.name,
+        category: p.category,
+        subCategory: p.subCategory,
+        description: p.description || '',
+        basePrice: p.basePrice,
+        gstRate: p.gstRate,
+        defaultVersion: p.defaultVersion || '1.0.0',
+      });
+    } else {
+      setEditingProductId(null);
+      setProdForm({ name: '', category: 'SOFTWARE', subCategory: 'JEWELLERY_ERP', description: '', basePrice: 25000, gstRate: 18, defaultVersion: '1.0.0' });
+    }
+    setProdModal(true);
+  };
+
+  const saveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/products', {
-      method: 'POST',
+    await apiRequest(editingProductId ? `/products/${editingProductId}` : '/products', {
+      method: editingProductId ? 'PUT' : 'POST',
       body: JSON.stringify({
         ...prodForm,
         basePrice: Number(prodForm.basePrice),
         gstRate: Number(prodForm.gstRate),
       }),
     });
-    notify('Product / Service created');
+    notify(editingProductId ? 'Product / Service updated' : 'Product / Service created');
     setProdModal(false);
     load();
   };
 
-  const createPlan = async (e: React.FormEvent) => {
+  const deleteProduct = async (p: any) => {
+    if (!confirm(`Delete "${p.name}"? It will be removed from the catalog.`)) return;
+    await apiRequest(`/products/${p.id}`, { method: 'DELETE' });
+    notify('Product / Service deleted', 'info');
+    load();
+  };
+
+  const openPlanModal = (productId: string, plan?: any) => {
+    setPlanModal(productId);
+    if (plan) {
+      setEditingPlanId(plan.id);
+      setPlanForm({
+        name: plan.name,
+        displayName: plan.displayName || '',
+        featuresText: (plan.features || []).join(', '),
+        sellingPrice: Number(plan.sellingPrice),
+        gstRate: Number(plan.gstRate),
+        durationDays: plan.durationDays,
+        billingCycle: plan.billingCycle,
+        renewalPrice: Number(plan.renewalPrice),
+        supportPeriodDays: plan.supportPeriodDays,
+      });
+    } else {
+      setEditingPlanId(null);
+      setPlanForm({ name: 'STANDARD', displayName: '', featuresText: 'GST Billing, Cloud Backup, Support', sellingPrice: 25000, gstRate: 18, durationDays: 365, billingCycle: 'YEARLY', renewalPrice: 6000, supportPeriodDays: 365 });
+    }
+  };
+
+  const savePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!planModal) return;
-    await apiRequest(`/products/${planModal}/plans`, {
-      method: 'POST',
+    await apiRequest(editingPlanId ? `/products/plans/${editingPlanId}` : `/products/${planModal}/plans`, {
+      method: editingPlanId ? 'PUT' : 'POST',
       body: JSON.stringify({
         ...planForm,
         features: planForm.featuresText.split(',').map((s) => s.trim()).filter(Boolean),
@@ -106,26 +156,70 @@ export function ProductsPage() {
         supportPeriodDays: Number(planForm.supportPeriodDays),
       }),
     });
-    notify('Pricing plan added');
+    notify(editingPlanId ? 'Pricing plan updated' : 'Pricing plan added');
     setPlanModal(null);
     load();
   };
 
-  const createAllocation = async (e: React.FormEvent) => {
+  const deletePlan = async (pl: any) => {
+    if (!confirm(`Deactivate plan "${pl.displayName || pl.name}"?`)) return;
+    await apiRequest(`/products/plans/${pl.id}`, { method: 'DELETE' });
+    notify('Pricing plan deactivated', 'info');
+    load();
+  };
+
+  const openAllocModal = (a?: any) => {
+    if (a) {
+      setEditingAllocId(a.id);
+      setAllocForm({
+        clientId: a.clientId,
+        productId: a.productId,
+        planGiven: a.planGiven,
+        purchaseType: a.purchaseType,
+        licenseType: a.licenseType,
+        version: a.version || '1.0.0',
+        deviceCount: a.deviceCount,
+        userCount: a.userCount,
+        installationStatus: a.installationStatus,
+        maintenanceStatus: a.maintenanceStatus,
+        assignedDeveloperId: a.assignedDeveloperId || '',
+        sellingPrice: Number(a.sellingPrice),
+        expiryDate: a.expiryDate ? new Date(a.expiryDate).toISOString().slice(0, 10) : '',
+      });
+    } else {
+      setEditingAllocId(null);
+      setAllocForm({
+        clientId: '', productId: '', planGiven: 'STANDARD', purchaseType: 'PAID', licenseType: 'YEARLY',
+        version: '1.0.0', deviceCount: 1, userCount: 1, installationStatus: 'INSTALLED',
+        maintenanceStatus: 'ACTIVE', assignedDeveloperId: '', sellingPrice: 25000,
+        expiryDate: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
+      });
+    }
+    setAllocModal(true);
+  };
+
+  const saveAllocation = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/products/allocations', {
-      method: 'POST',
+    await apiRequest(editingAllocId ? `/products/allocations/${editingAllocId}` : '/products/allocations', {
+      method: editingAllocId ? 'PUT' : 'POST',
       body: JSON.stringify({
         ...allocForm,
         deviceCount: Number(allocForm.deviceCount),
         userCount: Number(allocForm.userCount),
         sellingPrice: Number(allocForm.sellingPrice),
         assignedDeveloperId: allocForm.assignedDeveloperId || null,
-        expiryDate: allocForm.licenseType === 'LIFETIME' ? null : allocForm.expiryDate,
+        expiryDate: allocForm.licenseType === 'LIFETIME' ? null : allocForm.expiryDate || null,
       }),
     });
-    notify('Software allocated to client');
+    notify(editingAllocId ? 'Allocation updated' : 'Software allocated to client');
     setAllocModal(false);
+    load();
+  };
+
+  const deleteAllocation = async (a: any) => {
+    if (!confirm(`Remove the ${a.product?.name} allocation for ${a.client?.companyName}?`)) return;
+    await apiRequest(`/products/allocations/${a.id}`, { method: 'DELETE' });
+    notify('Allocation removed', 'info');
     load();
   };
 
@@ -140,13 +234,13 @@ export function ProductsPage() {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => setAllocModal(true)}
+            onClick={() => openAllocModal()}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-900 text-xs font-semibold"
           >
             <Laptop className="w-4 h-4 text-brand-600" /> Allocate to Client
           </button>
           <button
-            onClick={() => setProdModal(true)}
+            onClick={() => openProductModal()}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold"
           >
             <Plus className="w-4 h-4" /> New Product / Service
@@ -175,9 +269,19 @@ export function ProductsPage() {
                   <h3 className="text-base font-bold mt-1">{p.name}</h3>
                   <p className="text-xs text-slate-500 mt-0.5">{p.description || p.subCategory.replace(/_/g, ' ')}</p>
                 </div>
-                <div className="text-right">
-                  <p className="font-bold text-sm">{formatMoney(p.basePrice)}</p>
-                  <p className="text-[11px] text-slate-400">GST {p.gstRate}% • v{p.defaultVersion}</p>
+                <div className="text-right space-y-2">
+                  <div>
+                    <p className="font-bold text-sm">{formatMoney(p.basePrice)}</p>
+                    <p className="text-[11px] text-slate-400">GST {p.gstRate}% • v{p.defaultVersion}</p>
+                  </div>
+                  <div className="flex justify-end gap-1">
+                    <button onClick={() => openProductModal(p)} title="Edit product / service" className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30">
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button onClick={() => deleteProduct(p)} title="Delete product / service" className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -186,7 +290,7 @@ export function ProductsPage() {
                   <span className="text-xs font-semibold flex items-center gap-1">
                     <Layers className="w-3.5 h-3.5 text-brand-600" /> Pricing Plans
                   </span>
-                  <button onClick={() => setPlanModal(p.id)} className="text-xs text-brand-600 font-medium hover:underline">
+                  <button onClick={() => openPlanModal(p.id)} className="text-xs text-brand-600 font-medium hover:underline">
                     + Add Plan
                   </button>
                 </div>
@@ -197,9 +301,19 @@ export function ProductsPage() {
                         <p className="font-semibold">{pl.displayName || pl.name} ({pl.billingCycle})</p>
                         <p className="text-[11px] text-slate-400">{(pl.features || []).join(' • ')}</p>
                       </div>
-                      <div className="text-right">
-                        <p className="font-bold">{formatMoney(pl.sellingPrice)}</p>
-                        <p className="text-[10px] text-slate-400">Renewal: {formatMoney(pl.renewalPrice)}</p>
+                      <div className="flex items-center gap-2">
+                        <div className="text-right">
+                          <p className="font-bold">{formatMoney(pl.sellingPrice)}</p>
+                          <p className="text-[10px] text-slate-400">Renewal: {formatMoney(pl.renewalPrice)}</p>
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <button onClick={() => openPlanModal(p.id, pl)} title="Edit plan" className="p-1 rounded text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30">
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button onClick={() => deletePlan(pl)} title="Deactivate plan" className="p-1 rounded text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30">
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -220,6 +334,7 @@ export function ProductsPage() {
                 <th className="px-4 py-3">Expiry</th>
                 <th className="px-4 py-3">Price</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-navy-800">
@@ -232,6 +347,16 @@ export function ProductsPage() {
                   <td className="px-4 py-3">{a.expiryDate ? new Date(a.expiryDate).toLocaleDateString('en-IN') : 'Lifetime'}</td>
                   <td className="px-4 py-3 font-semibold">{formatMoney(a.sellingPrice)}</td>
                   <td className="px-4 py-3"><StatusBadge status={a.installationStatus} /></td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1">
+                      <button onClick={() => openAllocModal(a)} title="Edit allocation" className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30">
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button onClick={() => deleteAllocation(a)} title="Remove allocation" className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -240,8 +365,8 @@ export function ProductsPage() {
       )}
 
       {/* New Product Modal */}
-      <Modal open={prodModal} onClose={() => setProdModal(false)} title="Create Product or Digital Service">
-        <form onSubmit={createProduct} className="space-y-3 text-xs">
+      <Modal open={prodModal} onClose={() => setProdModal(false)} title={editingProductId ? 'Edit Product / Service' : 'Create Product or Digital Service'}>
+        <form onSubmit={saveProduct} className="space-y-3 text-xs">
           <input required placeholder="Product / Service Name *" value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
           <div className="grid grid-cols-2 gap-3">
             <select value={prodForm.category} onChange={(e) => setProdForm({ ...prodForm, category: e.target.value, subCategory: e.target.value === 'SOFTWARE' ? 'JEWELLERY_ERP' : 'WEBSITE_DEVELOPMENT' })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
@@ -271,14 +396,14 @@ export function ProductsPage() {
           <textarea placeholder="Description" value={prodForm.description} onChange={(e) => setProdForm({ ...prodForm, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" rows={2} />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setProdModal(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Create</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingProductId ? 'Save Changes' : 'Create'}</button>
           </div>
         </form>
       </Modal>
 
       {/* Add Plan Modal */}
-      <Modal open={!!planModal} onClose={() => setPlanModal(null)} title="Add Pricing Plan">
-        <form onSubmit={createPlan} className="space-y-3 text-xs">
+      <Modal open={!!planModal} onClose={() => setPlanModal(null)} title={editingPlanId ? 'Edit Pricing Plan' : 'Add Pricing Plan'}>
+        <form onSubmit={savePlan} className="space-y-3 text-xs">
           <div className="grid grid-cols-2 gap-3">
             <select value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
               {['BASIC', 'STANDARD', 'PRO', 'BUSINESS', 'ENTERPRISE', 'DEMO', 'CUSTOM'].map((n) => <option key={n} value={n}>{n}</option>)}
@@ -290,14 +415,14 @@ export function ProductsPage() {
           <input placeholder="Comma-separated features" value={planForm.featuresText} onChange={(e) => setPlanForm({ ...planForm, featuresText: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPlanModal(null)} className="px-4 py-2 rounded-lg border">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Add Plan</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingPlanId ? 'Save Changes' : 'Add Plan'}</button>
           </div>
         </form>
       </Modal>
 
       {/* Allocate Software Modal */}
-      <Modal open={allocModal} onClose={() => setAllocModal(false)} title="Allocate Software / Service to Client">
-        <form onSubmit={createAllocation} className="space-y-3 text-xs">
+      <Modal open={allocModal} onClose={() => setAllocModal(false)} title={editingAllocId ? 'Edit Software Allocation' : 'Allocate Software / Service to Client'}>
+        <form onSubmit={saveAllocation} className="space-y-3 text-xs">
           <div className="grid grid-cols-2 gap-3">
             <select required value={allocForm.clientId} onChange={(e) => setAllocForm({ ...allocForm, clientId: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
               <option value="">Select Client *</option>
@@ -325,7 +450,7 @@ export function ProductsPage() {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setAllocModal(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Allocate</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingAllocId ? 'Save Changes' : 'Allocate'}</button>
           </div>
         </form>
       </Modal>
