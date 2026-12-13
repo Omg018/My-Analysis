@@ -172,6 +172,14 @@ router.patch('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('project
     });
     res.json(updated);
 }));
+router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('projects'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const deleted = await prisma_1.prisma.project.update({
+        where: { id },
+        data: { isDeleted: true, deletedAt: new Date() },
+    });
+    res.json({ message: 'Project moved to trash', id: deleted.id });
+}));
 // Milestones
 router.post('/:id/milestones', auth_1.authenticate, (0, auth_1.requirePermission)('projects'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const { title, dueDate } = zod_1.z

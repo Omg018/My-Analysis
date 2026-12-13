@@ -1,7 +1,11 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const zod_1 = require("zod");
+const decimal_js_1 = __importDefault(require("decimal.js"));
 const prisma_1 = require("../../config/prisma");
 const auth_1 = require("../../middleware/auth");
 const errorHandler_1 = require("../../middleware/errorHandler");
@@ -129,6 +133,46 @@ router.post('/', auth_1.authenticate, (0, auth_1.requirePermission)('payments'),
         summary: `Recorded ${data.isRefund ? 'refund' : 'payment'} ${result.receiptNumber} (${data.paymentMode}) ₹${(0, money_1.toNumber)(result.amount)} for ${client.companyName}`,
     });
     res.status(201).json(result);
+}));
+// Delete payment & recalculate invoice balance automatically
+router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('payments'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma_1.prisma.payment.findUnique({ where: { id } });
+    if (!existing || existing.isDeleted)
+        throw new errorHandler_1.AppError('Payment not found', 404);
+    await prisma_1.prisma.$transaction(async (tx) => {
+        await tx.payment.update({
+            where: { id },
+            data: { isDeleted: true, deletedAt: new Date() },
+        });
+        if (existing.invoiceId && existing.paymentMode !== 'CREDIT') {
+            const inv = await tx.invoice.findUnique({ where: { id: existing.invoiceId } });
+            if (inv && inv.status !== 'CANCELLED') {
+                const delta = (0, money_1.toDecimal)(existing.amount);
+                const nextPaid = existing.isRefund
+                    ? (0, money_1.roundMoney)((0, money_1.toDecimal)(inv.paidAmount).plus(delta))
+                    : (0, money_1.roundMoney)(decimal_js_1.default.max((0, money_1.toDecimal)(inv.paidAmount).minus(delta), 0));
+                const nextBalance = (0, money_1.roundMoney)(decimal_js_1.default.max((0, money_1.toDecimal)(inv.totalAmount).minus(nextPaid), 0));
+                const nextStatus = nextBalance.lte(0)
+                    ? 'PAID'
+                    : nextPaid.gt(0)
+                        ? 'PARTIALLY_PAID'
+                        : 'ISSUED';
+                await tx.invoice.update({
+                    where: { id: inv.id },
+                    data: { paidAmount: nextPaid, balanceAmount: nextBalance, status: nextStatus },
+                });
+            }
+        }
+    });
+    await (0, audit_1.recordAudit)({
+        userId: req.user.id,
+        action: 'DELETE',
+        entityType: 'Payment',
+        entityId: id,
+        summary: `Deleted payment ${existing.receiptNumber}`,
+    });
+    res.json({ message: 'Payment deleted and invoice balance recalculated', id });
 }));
 // Customer Ledger with Debit / Credit / Running Balance
 router.get('/ledger/:clientId', auth_1.authenticate, (0, auth_1.requirePermission)('payments'), (0, errorHandler_1.asyncHandler)(async (req, res) => {

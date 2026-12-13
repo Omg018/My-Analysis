@@ -274,4 +274,30 @@ router.post(
   })
 );
 
+router.delete(
+  '/partners/:id',
+  authenticate,
+  requirePermission('commissions'),
+  asyncHandler(async (req, res) => {
+    await prisma.referralPartner.update({
+      where: { id: String(req.params.id) },
+      data: { isActive: false },
+    });
+    res.json({ message: 'Referral partner deactivated' });
+  })
+);
+
+router.delete(
+  '/:id',
+  authenticate,
+  requirePermission('commissions'),
+  asyncHandler(async (req, res) => {
+    await prisma.commission.update({
+      where: { id: String(req.params.id) },
+      data: { status: 'CANCELLED' },
+    });
+    res.json({ message: 'Commission cancelled' });
+  })
+);
+
 export default router;

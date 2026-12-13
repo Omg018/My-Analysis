@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer, BookOpen } from 'lucide-react';
+import { Plus, Printer, BookOpen, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { DataTable, ColumnDef } from '../components/ui/DataTable';
@@ -98,28 +98,42 @@ export function PaymentsPage() {
         }
         exportFilename="omniverse-payments"
         actions={(r) => (
-          <button
-            onClick={() =>
-              setPrintDoc({
-                docTitle: r.isRefund ? 'REFUND VOUCHER' : 'PAYMENT RECEIPT',
-                docNumber: r.receiptNumber,
-                docDate: new Date(r.paymentDate).toLocaleDateString('en-IN'),
-                client: r.client,
-                columns: [{ header: 'Description' }, { header: 'Mode' }, { header: 'Reference' }, { header: 'Amount', align: 'right' }],
-                rows: [[
-                  r.invoice ? `Payment towards Invoice ${r.invoice.invoiceNumber}` : 'On-Account Payment',
-                  r.paymentMode,
-                  r.referenceNumber || '-',
-                  formatMoney(r.amount),
-                ]],
-                totals: [{ label: 'Total Received', value: formatMoney(r.amount), bold: true }],
-                notes: r.notes,
-              })
-            }
-            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-navy-800"
-          >
-            <Printer className="w-4 h-4 text-brand-600" />
-          </button>
+          <div className="inline-flex items-center gap-1">
+            <button
+              onClick={() =>
+                setPrintDoc({
+                  docTitle: r.isRefund ? 'REFUND VOUCHER' : 'PAYMENT RECEIPT',
+                  docNumber: r.receiptNumber,
+                  docDate: new Date(r.paymentDate).toLocaleDateString('en-IN'),
+                  client: r.client,
+                  columns: [{ header: 'Description' }, { header: 'Mode' }, { header: 'Reference' }, { header: 'Amount', align: 'right' }],
+                  rows: [[
+                    r.invoice ? `Payment towards Invoice ${r.invoice.invoiceNumber}` : 'On-Account Payment',
+                    r.paymentMode,
+                    r.referenceNumber || '-',
+                    formatMoney(r.amount),
+                  ]],
+                  totals: [{ label: 'Total Received', value: formatMoney(r.amount), bold: true }],
+                  notes: r.notes,
+                })
+              }
+              className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-navy-800"
+            >
+              <Printer className="w-4 h-4 text-brand-600" />
+            </button>
+            <button
+              onClick={async () => {
+                if (!confirm(`Delete payment ${r.receiptNumber}? Invoice balance will recalculate automatically.`)) return;
+                await apiRequest(`/payments/${r.id}`, { method: 'DELETE' });
+                notify('Payment deleted & invoice balance updated', 'info');
+                load();
+              }}
+              title="Delete Payment"
+              className="p-1.5 rounded text-red-500 hover:bg-red-50"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
         )}
       />
 

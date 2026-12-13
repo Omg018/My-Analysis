@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import Decimal from 'decimal.js';
 import { prisma } from '../../config/prisma';
 import { authenticate, requirePermission } from '../../middleware/auth';
 import { AppError, asyncHandler } from '../../middleware/errorHandler';
@@ -155,6 +156,55 @@ router.post(
     });
 
     res.status(201).json(result);
+  })
+);
+
+// Delete payment & recalculate invoice balance automatically
+router.delete(
+  '/:id',
+  authenticate,
+  requirePermission('payments'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma.payment.findUnique({ where: { id } });
+    if (!existing || existing.isDeleted) throw new AppError('Payment not found', 404);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.payment.update({
+        where: { id },
+        data: { isDeleted: true, deletedAt: new Date() },
+      });
+
+      if (existing.invoiceId && existing.paymentMode !== 'CREDIT') {
+        const inv = await tx.invoice.findUnique({ where: { id: existing.invoiceId } });
+        if (inv && inv.status !== 'CANCELLED') {
+          const delta = toDecimal(existing.amount);
+          const nextPaid = existing.isRefund
+            ? roundMoney(toDecimal(inv.paidAmount).plus(delta))
+            : roundMoney(Decimal.max(toDecimal(inv.paidAmount).minus(delta), 0));
+          const nextBalance = roundMoney(Decimal.max(toDecimal(inv.totalAmount).minus(nextPaid), 0));
+          const nextStatus = nextBalance.lte(0)
+            ? 'PAID'
+            : nextPaid.gt(0)
+            ? 'PARTIALLY_PAID'
+            : 'ISSUED';
+          await tx.invoice.update({
+            where: { id: inv.id },
+            data: { paidAmount: nextPaid, balanceAmount: nextBalance, status: nextStatus },
+          });
+        }
+      }
+    });
+
+    await recordAudit({
+      userId: req.user!.id,
+      action: 'DELETE',
+      entityType: 'Payment',
+      entityId: id,
+      summary: `Deleted payment ${existing.receiptNumber}`,
+    });
+
+    res.json({ message: 'Payment deleted and invoice balance recalculated', id });
   })
 );
 

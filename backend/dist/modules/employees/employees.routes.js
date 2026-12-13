@@ -146,6 +146,14 @@ router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('employees
     });
     res.json(updated);
 }));
+router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('employees'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const deleted = await prisma_1.prisma.employee.update({
+        where: { id },
+        data: { isDeleted: true, deletedAt: new Date(), employmentStatus: 'INACTIVE' },
+    });
+    res.json({ message: 'Employee moved to trash', id: deleted.id });
+}));
 // Payroll Management
 router.get('/payroll/list', auth_1.authenticate, (0, auth_1.requirePermission)('payroll'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const { month, year, status } = req.query;
@@ -286,5 +294,22 @@ router.post('/payroll/:id/pay', auth_1.authenticate, (0, auth_1.requirePermissio
         summary: `Paid salary ${updated.payrollCode} to ${record.employee.fullName}`,
     });
     res.json(updated);
+}));
+router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('employees'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const existing = await prisma_1.prisma.employee.findUnique({ where: { id: String(req.params.id) } });
+    if (!existing)
+        throw new errorHandler_1.AppError('Employee not found', 404);
+    await prisma_1.prisma.employee.update({
+        where: { id: existing.id },
+        data: { isDeleted: true, deletedAt: new Date(), employmentStatus: 'INACTIVE' },
+    });
+    await (0, audit_1.recordAudit)({
+        userId: req.user.id,
+        action: 'DELETE',
+        entityType: 'Employee',
+        entityId: existing.id,
+        summary: `Moved employee ${existing.employeeCode} (${existing.fullName}) to trash`,
+    });
+    res.json({ message: 'Employee moved to trash' });
 }));
 exports.default = router;

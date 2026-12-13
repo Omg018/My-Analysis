@@ -177,6 +177,20 @@ router.put(
   })
 );
 
+router.delete(
+  '/:id',
+  authenticate,
+  requirePermission('employees'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id);
+    const deleted = await prisma.employee.update({
+      where: { id },
+      data: { isDeleted: true, deletedAt: new Date(), employmentStatus: 'INACTIVE' },
+    });
+    res.json({ message: 'Employee moved to trash', id: deleted.id });
+  })
+);
+
 // Payroll Management
 router.get(
   '/payroll/list',

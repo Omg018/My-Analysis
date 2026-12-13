@@ -106,6 +106,27 @@ router.post('/expenses', auth_1.authenticate, (0, auth_1.requirePermission)('fin
     });
     res.status(201).json(created);
 }));
+router.put('/expenses/:id', auth_1.authenticate, (0, auth_1.requirePermission)('finance'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const data = expenseSchema.partial().parse(req.body);
+    const existing = await prisma_1.prisma.expense.findUnique({ where: { id } });
+    if (!existing)
+        return res.status(404).json({ error: 'Expense not found' });
+    const nextAmount = data.amount !== undefined ? (0, money_1.toDecimal)(data.amount) : (0, money_1.toDecimal)(existing.amount);
+    const nextGst = data.gstAmount !== undefined ? (0, money_1.toDecimal)(data.gstAmount) : (0, money_1.toDecimal)(existing.gstAmount);
+    const totalAmount = (0, money_1.roundMoney)(nextAmount.plus(nextGst));
+    const updated = await prisma_1.prisma.expense.update({
+        where: { id },
+        data: {
+            ...data,
+            ...(data.expenseDate ? { expenseDate: new Date(data.expenseDate) } : {}),
+            amount: (0, money_1.roundMoney)(nextAmount),
+            gstAmount: (0, money_1.roundMoney)(nextGst),
+            totalAmount,
+        },
+    });
+    res.json(updated);
+}));
 router.delete('/expenses/:id', auth_1.authenticate, (0, auth_1.requirePermission)('finance'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const deleted = await prisma_1.prisma.expense.update({
         where: { id: String(req.params.id) },

@@ -206,6 +206,72 @@ router.post(
   })
 );
 
+router.put(
+  '/:id',
+  authenticate,
+  requirePermission('quotations'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma.quotation.findUnique({ where: { id } });
+    if (!existing) throw new AppError('Quotation not found', 404);
+
+    const data = quotationSchema.partial().parse(req.body);
+    const settings = await ensureSettings();
+    let totalsUpdate: Record<string, unknown> = {};
+
+    if (data.items && data.items.length > 0) {
+      const isInterState = data.isInterState ?? existing.isInterState;
+      const totals = calculateDocumentTotals(data.items, isInterState, settings.defaultGstRate);
+      totalsUpdate = {
+        subtotal: totals.subtotal,
+        discountTotal: totals.discountTotal,
+        taxableAmount: totals.taxableAmount,
+        isInterState,
+        cgstTotal: totals.cgstTotal,
+        sgstTotal: totals.sgstTotal,
+        igstTotal: totals.igstTotal,
+        totalAmount: totals.totalAmount,
+      };
+      await prisma.quotationItem.deleteMany({ where: { quotationId: id } });
+      await prisma.quotationItem.createMany({
+        data: totals.items.map((calc, idx) => ({
+          quotationId: id,
+          productId: data.items![idx].productId || null,
+          planId: data.items![idx].planId || null,
+          itemName: data.items![idx].itemName,
+          planName: data.items![idx].planName || null,
+          description: data.items![idx].description || null,
+          quantity: calc.quantity,
+          unitPrice: calc.unitPrice,
+          discountAmount: calc.discountAmount,
+          discountPercent: calc.discountPercent,
+          taxableAmount: calc.taxableAmount,
+          gstRate: calc.gstRate,
+          cgst: calc.cgst,
+          sgst: calc.sgst,
+          igst: calc.igst,
+          totalAmount: calc.totalAmount,
+        })),
+      });
+    }
+
+    const updated = await prisma.quotation.update({
+      where: { id },
+      data: {
+        ...(data.expiryDate ? { expiryDate: new Date(data.expiryDate) } : {}),
+        ...(data.status ? { status: data.status } : {}),
+        ...(data.notes !== undefined ? { notes: data.notes } : {}),
+        ...(data.discountReason !== undefined ? { discountReason: data.discountReason } : {}),
+        ...(data.discountApprovedBy !== undefined ? { discountApprovedBy: data.discountApprovedBy } : {}),
+        ...totalsUpdate,
+      },
+      include: { items: true, client: true },
+    });
+
+    res.json(updated);
+  })
+);
+
 router.patch(
   '/:id/status',
   authenticate,

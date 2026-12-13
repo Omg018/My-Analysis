@@ -41,6 +41,8 @@ const updateSettingsSchema = z.object({
   city: z.string().optional(),
   state: z.string().optional(),
   country: z.string().optional(),
+  latitude: z.number().nullable().optional(),
+  longitude: z.number().nullable().optional(),
   phone: z.string().optional(),
   email: z.string().optional(),
   website: z.string().optional(),

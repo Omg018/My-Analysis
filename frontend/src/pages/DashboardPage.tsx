@@ -110,21 +110,21 @@ export function DashboardPage() {
   const { kpis, charts, widgets } = data;
 
   const kpiCards = [
-    { label: 'Total Clients & Leads', value: kpis.totalClients, icon: Users, color: 'text-blue-600' },
-    { label: 'Prospective Leads', value: kpis.totalLeads, icon: Target, color: 'text-sky-600' },
-    { label: 'Active Customers', value: kpis.activeCustomers, icon: UserCheck, color: 'text-emerald-600' },
-    { label: 'Converted Customers', value: kpis.convertedCustomers, icon: TrendingUp, color: 'text-emerald-600' },
-    { label: 'Conversion Rate', value: `${kpis.conversionRate}%`, icon: Percent, color: 'text-indigo-600' },
-    { label: 'Cash Collected', value: formatMoney(kpis.totalRevenue), icon: IndianRupee, color: 'text-emerald-600' },
-    { label: 'Outstanding Payments', value: formatMoney(kpis.totalOutstandingPayments), icon: Clock, color: 'text-amber-600' },
-    { label: 'Total Expenses', value: formatMoney(kpis.totalExpenses), icon: Receipt, color: 'text-rose-600' },
-    { label: 'Net Profit (Accrual)', value: formatMoney(kpis.netProfit), icon: Wallet, color: kpis.netProfit >= 0 ? 'text-emerald-600' : 'text-red-600' },
-    { label: 'Monthly Recurring (MRR)', value: formatMoney(kpis.mrr), icon: Repeat, color: 'text-brand-600' },
-    { label: 'Total Quotations', value: kpis.totalQuotations, icon: FileText, color: 'text-slate-600' },
-    { label: 'Pending Quotations', value: kpis.pendingQuotations, icon: Hourglass, color: 'text-amber-600' },
-    { label: 'Purchase Orders', value: kpis.totalPurchaseOrders, icon: ClipboardList, color: 'text-violet-600' },
-    { label: 'Active Projects', value: kpis.activeProjects, icon: FolderKanban, color: 'text-blue-600' },
-    { label: 'Active Employees', value: kpis.totalEmployees, icon: Briefcase, color: 'text-teal-600' },
+    { label: 'Total Clients & Leads', value: kpis.totalClients, icon: Users, color: 'text-blue-600', to: '/clients' },
+    { label: 'Prospective Leads', value: kpis.totalLeads, icon: Target, color: 'text-sky-600', to: '/leads' },
+    { label: 'Active Customers', value: kpis.activeCustomers, icon: UserCheck, color: 'text-emerald-600', to: '/clients' },
+    { label: 'Converted Customers', value: kpis.convertedCustomers, icon: TrendingUp, color: 'text-emerald-600', to: '/analytics' },
+    { label: 'Conversion Rate', value: `${kpis.conversionRate}%`, icon: Percent, color: 'text-indigo-600', to: '/analytics' },
+    { label: 'Cash Collected', value: formatMoney(kpis.totalRevenue), icon: IndianRupee, color: 'text-emerald-600', to: '/payments' },
+    { label: 'Outstanding Payments', value: formatMoney(kpis.totalOutstandingPayments), icon: Clock, color: 'text-amber-600', to: '/invoices' },
+    { label: 'Total Expenses', value: formatMoney(kpis.totalExpenses), icon: Receipt, color: 'text-rose-600', to: '/finance' },
+    { label: 'Net Profit (Accrual)', value: formatMoney(kpis.netProfit), icon: Wallet, color: kpis.netProfit >= 0 ? 'text-emerald-600' : 'text-red-600', to: '/finance' },
+    { label: 'Monthly Recurring (MRR)', value: formatMoney(kpis.mrr), icon: Repeat, color: 'text-brand-600', to: '/products' },
+    { label: 'Total Quotations', value: kpis.totalQuotations, icon: FileText, color: 'text-slate-600', to: '/quotations' },
+    { label: 'Pending Quotations', value: kpis.pendingQuotations, icon: Hourglass, color: 'text-amber-600', to: '/quotations' },
+    { label: 'Purchase Orders', value: kpis.totalPurchaseOrders, icon: ClipboardList, color: 'text-violet-600', to: '/purchase-orders' },
+    { label: 'Active Projects', value: kpis.activeProjects, icon: FolderKanban, color: 'text-blue-600', to: '/projects' },
+    { label: 'Active Employees', value: kpis.totalEmployees, icon: Briefcase, color: 'text-teal-600', to: '/employees' },
   ];
 
   return (
@@ -135,22 +135,26 @@ export function DashboardPage() {
             Executive Command Center
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Real-time financial, CRM, project, and growth telemetry across Omniverse Logix.
+            Real-time financial, CRM, project, and growth telemetry across Omniverse Logix. Tap any card to open its module.
           </p>
         </div>
-        <div className="text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700">
+        <Link
+          to="/finance"
+          className="text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 hover:border-brand-500 transition-colors"
+        >
           Invoiced Revenue: <span className="font-bold">{formatMoney(kpis.invoicedRevenue)}</span>
-        </div>
+        </Link>
       </div>
 
-      {/* 15 KPI Cards */}
+      {/* 15 Clickable KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         {kpiCards.map((card) => {
           const Icon = card.icon;
           return (
-            <div
+            <Link
               key={card.label}
-              className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl p-4 shadow-sm"
+              to={card.to}
+              className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 hover:border-brand-500 dark:hover:border-brand-500 rounded-xl p-4 shadow-sm transition-all hover:shadow-md block"
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -161,7 +165,7 @@ export function DashboardPage() {
               <p className="text-lg font-bold text-slate-900 dark:text-white truncate">
                 {card.value}
               </p>
-            </div>
+            </Link>
           );
         })}
       </div>

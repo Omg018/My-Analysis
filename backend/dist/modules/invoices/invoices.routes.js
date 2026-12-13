@@ -266,6 +266,101 @@ router.post('/:id/cancel', auth_1.authenticate, (0, auth_1.requirePermission)('i
     });
     res.json(updated);
 }));
+// Edit invoice (notes, dueDate, status, paymentTerms, or items if unpaid)
+router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('invoices'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma_1.prisma.invoice.findUnique({ where: { id } });
+    if (!existing)
+        throw new errorHandler_1.AppError('Invoice not found', 404);
+    if (existing.status === 'CANCELLED') {
+        throw new errorHandler_1.AppError('Cancelled invoices cannot be edited', 400);
+    }
+    const schema = zod_1.z.object({
+        dueDate: zod_1.z.string().optional(),
+        invoiceType: zod_1.z.enum(enums_1.INVOICE_TYPES).optional(),
+        revenueCategory: zod_1.z.enum(enums_1.REVENUE_CATEGORIES).optional(),
+        paymentTerms: zod_1.z.string().optional().nullable(),
+        notes: zod_1.z.string().optional().nullable(),
+        status: zod_1.z.enum(['DRAFT', 'ISSUED']).optional(),
+        items: zod_1.z.array(invoiceItemSchema).min(1).optional(),
+    });
+    const data = schema.parse(req.body);
+    if (data.items && (0, money_1.toNumber)(existing.paidAmount) > 0) {
+        throw new errorHandler_1.AppError('Cannot replace line items after payments have been recorded', 400);
+    }
+    const settings = await (0, settings_routes_1.ensureSettings)();
+    let totalsUpdate = {};
+    if (data.items) {
+        const totals = (0, money_1.calculateDocumentTotals)(data.items, existing.isInterState, settings.defaultGstRate);
+        totalsUpdate = {
+            subtotal: totals.subtotal,
+            discountTotal: totals.discountTotal,
+            taxableAmount: totals.taxableAmount,
+            cgstTotal: totals.cgstTotal,
+            sgstTotal: totals.sgstTotal,
+            igstTotal: totals.igstTotal,
+            totalAmount: totals.totalAmount,
+            balanceAmount: totals.totalAmount,
+        };
+        await prisma_1.prisma.invoiceItem.deleteMany({ where: { invoiceId: id } });
+        await prisma_1.prisma.invoiceItem.createMany({
+            data: totals.items.map((calc, idx) => ({
+                invoiceId: id,
+                productId: data.items[idx].productId || null,
+                planId: data.items[idx].planId || null,
+                itemName: data.items[idx].itemName,
+                description: data.items[idx].description || null,
+                quantity: calc.quantity,
+                unitPrice: calc.unitPrice,
+                discountAmount: calc.discountAmount,
+                discountPercent: calc.discountPercent,
+                taxableAmount: calc.taxableAmount,
+                gstRate: calc.gstRate,
+                cgst: calc.cgst,
+                sgst: calc.sgst,
+                igst: calc.igst,
+                totalAmount: calc.totalAmount,
+            })),
+        });
+    }
+    const updated = await prisma_1.prisma.invoice.update({
+        where: { id },
+        data: {
+            ...(data.dueDate ? { dueDate: new Date(data.dueDate) } : {}),
+            ...(data.invoiceType ? { invoiceType: data.invoiceType } : {}),
+            ...(data.revenueCategory ? { revenueCategory: data.revenueCategory } : {}),
+            ...(data.paymentTerms !== undefined ? { paymentTerms: data.paymentTerms } : {}),
+            ...(data.notes !== undefined ? { notes: data.notes } : {}),
+            ...(data.status ? { status: data.status } : {}),
+            ...totalsUpdate,
+        },
+        include: { items: true, client: true },
+    });
+    await (0, audit_1.recordAudit)({
+        userId: req.user.id,
+        action: 'UPDATE',
+        entityType: 'Invoice',
+        entityId: id,
+        summary: `Updated invoice ${updated.invoiceNumber}`,
+    });
+    res.json(updated);
+}));
+// Soft delete invoice (moves to Trash Recovery Bin)
+router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('invoices'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const deleted = await prisma_1.prisma.invoice.update({
+        where: { id },
+        data: { isDeleted: true, deletedAt: new Date() },
+    });
+    await (0, audit_1.recordAudit)({
+        userId: req.user.id,
+        action: 'DELETE',
+        entityType: 'Invoice',
+        entityId: deleted.id,
+        summary: `Moved invoice ${deleted.invoiceNumber} to trash`,
+    });
+    res.json({ message: 'Invoice moved to trash', id: deleted.id });
+}));
 // Credit summary across clients
 router.get('/credit/overview', auth_1.authenticate, (0, auth_1.requirePermission)('invoices'), (0, errorHandler_1.asyncHandler)(async (_req, res) => {
     const clients = await prisma_1.prisma.client.findMany({

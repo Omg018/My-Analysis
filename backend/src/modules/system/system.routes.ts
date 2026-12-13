@@ -427,4 +427,227 @@ router.get(
   })
 );
 
+// Full JSON Data Export (All business modules)
+router.get(
+  '/export-all',
+  authenticate,
+  requireRoles('SUPER_ADMIN', 'ADMIN'),
+  asyncHandler(async (_req, res) => {
+    const [
+      settings,
+      clients,
+      products,
+      plans,
+      quotations,
+      quotationItems,
+      purchaseOrders,
+      invoices,
+      invoiceItems,
+      payments,
+      expenses,
+      employees,
+      payrollRecords,
+      projects,
+      referralPartners,
+      commissions,
+      campaigns,
+      opportunities,
+    ] = await Promise.all([
+      prisma.businessSettings.findUnique({ where: { id: 'default' } }),
+      prisma.client.findMany({ where: { isDeleted: false } }),
+      prisma.product.findMany({ where: { isDeleted: false } }),
+      prisma.pricingPlan.findMany(),
+      prisma.quotation.findMany({ where: { isDeleted: false } }),
+      prisma.quotationItem.findMany(),
+      prisma.purchaseOrder.findMany({ where: { isDeleted: false } }),
+      prisma.invoice.findMany({ where: { isDeleted: false } }),
+      prisma.invoiceItem.findMany(),
+      prisma.payment.findMany({ where: { isDeleted: false } }),
+      prisma.expense.findMany({ where: { isDeleted: false } }),
+      prisma.employee.findMany({ where: { isDeleted: false } }),
+      prisma.payrollRecord.findMany(),
+      prisma.project.findMany({ where: { isDeleted: false } }),
+      prisma.referralPartner.findMany(),
+      prisma.commission.findMany(),
+      prisma.campaign.findMany(),
+      prisma.businessOpportunity.findMany(),
+    ]);
+
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      version: '1.0',
+      data: {
+        settings,
+        clients,
+        products,
+        plans,
+        quotations,
+        quotationItems,
+        purchaseOrders,
+        invoices,
+        invoiceItems,
+        payments,
+        expenses,
+        employees,
+        payrollRecords,
+        projects,
+        referralPartners,
+        commissions,
+        campaigns,
+        opportunities,
+      },
+    };
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="omniverse-export-${new Date().toISOString().slice(0, 10)}.json"`
+    );
+    res.send(JSON.stringify(payload, null, 2));
+  })
+);
+
+// Full JSON Data Import (upserts/merges exported data cleanly)
+router.post(
+  '/import-all',
+  authenticate,
+  requireRoles('SUPER_ADMIN', 'ADMIN'),
+  asyncHandler(async (req, res) => {
+    const raw = req.body?.data || req.body;
+    if (!raw || typeof raw !== 'object') {
+      throw new AppError('Invalid import payload', 400);
+    }
+
+    const counts: Record<string, number> = {};
+
+    if (Array.isArray(raw.employees)) {
+      let c = 0;
+      for (const e of raw.employees) {
+        await prisma.employee.upsert({
+          where: { id: e.id },
+          update: {},
+          create: { ...e, joiningDate: e.joiningDate ? new Date(e.joiningDate) : new Date() },
+        }).then(() => c++).catch(() => {});
+      }
+      counts.employees = c;
+    }
+
+    if (Array.isArray(raw.products)) {
+      let c = 0;
+      for (const p of raw.products) {
+        await prisma.product.upsert({
+          where: { id: p.id },
+          update: {},
+          create: p,
+        }).then(() => c++).catch(() => {});
+      }
+      counts.products = c;
+    }
+
+    if (Array.isArray(raw.clients)) {
+      let c = 0;
+      for (const cl of raw.clients) {
+        await prisma.client.upsert({
+          where: { id: cl.id },
+          update: {},
+          create: {
+            ...cl,
+            assignedSalespersonId: null,
+            assignedDeveloperId: null,
+            referralPartnerId: null,
+            campaignId: null,
+            conversionDate: cl.conversionDate ? new Date(cl.conversionDate) : null,
+          },
+        }).then(() => c++).catch(() => {});
+      }
+      counts.clients = c;
+    }
+
+    if (Array.isArray(raw.expenses)) {
+      let c = 0;
+      for (const ex of raw.expenses) {
+        await prisma.expense.upsert({
+          where: { id: ex.id },
+          update: {},
+          create: {
+            ...ex,
+            projectId: null,
+            employeeId: null,
+            campaignId: null,
+            commissionId: null,
+            createdById: req.user!.id,
+            expenseDate: ex.expenseDate ? new Date(ex.expenseDate) : new Date(),
+          },
+        }).then(() => c++).catch(() => {});
+      }
+      counts.expenses = c;
+    }
+
+    await recordAudit({
+      userId: req.user!.id,
+      action: 'CREATE',
+      entityType: 'SystemImport',
+      entityId: 'import',
+      summary: `Imported web app data: ${JSON.stringify(counts)}`,
+    });
+
+    res.json({ message: 'Data imported successfully', imported: counts });
+  })
+);
+
+// Danger Zone: Wipe all business data when confirmed with "RESET"
+router.post(
+  '/reset',
+  authenticate,
+  requireRoles('SUPER_ADMIN'),
+  asyncHandler(async (req, res) => {
+    const confirmation = String(req.body?.confirmation || '').trim();
+    if (confirmation !== 'RESET') {
+      throw new AppError('Type exact word RESET to confirm wiping all business data.', 400);
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.notification.deleteMany({});
+      await tx.auditLog.deleteMany({});
+      await tx.projectTask.deleteMany({});
+      await tx.projectMilestone.deleteMany({});
+      await tx.projectAssignment.deleteMany({});
+      await tx.expense.deleteMany({});
+      await tx.commission.deleteMany({});
+      await tx.payment.deleteMany({});
+      await tx.invoiceItem.deleteMany({});
+      await tx.invoice.deleteMany({});
+      await tx.purchaseOrderItem.deleteMany({});
+      await tx.purchaseOrder.deleteMany({});
+      await tx.quotationItem.deleteMany({});
+      await tx.quotation.deleteMany({});
+      await tx.clientSoftware.deleteMany({});
+      await tx.clientDocument.deleteMany({});
+      await tx.followUp.deleteMany({});
+      await tx.clientInteraction.deleteMany({});
+      await tx.clientStatusHistory.deleteMany({});
+      await tx.project.deleteMany({});
+      await tx.client.deleteMany({});
+      await tx.referralPartner.deleteMany({});
+      await tx.campaign.deleteMany({});
+      await tx.businessOpportunity.deleteMany({});
+      await tx.payrollRecord.deleteMany({});
+      await tx.pricingPlan.deleteMany({});
+      await tx.product.deleteMany({});
+      await tx.user.updateMany({ data: { employeeId: null } });
+      await tx.employee.deleteMany({});
+    });
+
+    await recordAudit({
+      userId: req.user!.id,
+      action: 'DELETE',
+      entityType: 'SystemReset',
+      entityId: 'wipe',
+      summary: 'Performed factory RESET wiping all business data records',
+    });
+
+    res.json({ message: 'All business data has been wiped cleanly. Owner account & settings preserved.' });
+  })
+);
+
 export default router;

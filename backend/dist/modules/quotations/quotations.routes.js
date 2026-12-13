@@ -177,6 +177,63 @@ router.post('/', auth_1.authenticate, (0, auth_1.requirePermission)('quotations'
     });
     res.status(201).json(created);
 }));
+router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('quotations'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma_1.prisma.quotation.findUnique({ where: { id } });
+    if (!existing)
+        throw new errorHandler_1.AppError('Quotation not found', 404);
+    const data = quotationSchema.partial().parse(req.body);
+    const settings = await (0, settings_routes_1.ensureSettings)();
+    let totalsUpdate = {};
+    if (data.items && data.items.length > 0) {
+        const isInterState = data.isInterState ?? existing.isInterState;
+        const totals = (0, money_1.calculateDocumentTotals)(data.items, isInterState, settings.defaultGstRate);
+        totalsUpdate = {
+            subtotal: totals.subtotal,
+            discountTotal: totals.discountTotal,
+            taxableAmount: totals.taxableAmount,
+            isInterState,
+            cgstTotal: totals.cgstTotal,
+            sgstTotal: totals.sgstTotal,
+            igstTotal: totals.igstTotal,
+            totalAmount: totals.totalAmount,
+        };
+        await prisma_1.prisma.quotationItem.deleteMany({ where: { quotationId: id } });
+        await prisma_1.prisma.quotationItem.createMany({
+            data: totals.items.map((calc, idx) => ({
+                quotationId: id,
+                productId: data.items[idx].productId || null,
+                planId: data.items[idx].planId || null,
+                itemName: data.items[idx].itemName,
+                planName: data.items[idx].planName || null,
+                description: data.items[idx].description || null,
+                quantity: calc.quantity,
+                unitPrice: calc.unitPrice,
+                discountAmount: calc.discountAmount,
+                discountPercent: calc.discountPercent,
+                taxableAmount: calc.taxableAmount,
+                gstRate: calc.gstRate,
+                cgst: calc.cgst,
+                sgst: calc.sgst,
+                igst: calc.igst,
+                totalAmount: calc.totalAmount,
+            })),
+        });
+    }
+    const updated = await prisma_1.prisma.quotation.update({
+        where: { id },
+        data: {
+            ...(data.expiryDate ? { expiryDate: new Date(data.expiryDate) } : {}),
+            ...(data.status ? { status: data.status } : {}),
+            ...(data.notes !== undefined ? { notes: data.notes } : {}),
+            ...(data.discountReason !== undefined ? { discountReason: data.discountReason } : {}),
+            ...(data.discountApprovedBy !== undefined ? { discountApprovedBy: data.discountApprovedBy } : {}),
+            ...totalsUpdate,
+        },
+        include: { items: true, client: true },
+    });
+    res.json(updated);
+}));
 router.patch('/:id/status', auth_1.authenticate, (0, auth_1.requirePermission)('quotations'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const { status } = zod_1.z.object({ status: zod_1.z.enum(enums_1.QUOTATION_STATUSES) }).parse(req.body);
     const updated = await prisma_1.prisma.quotation.update({

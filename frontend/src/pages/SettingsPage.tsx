@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Save, Database, RotateCcw, Shield, Upload } from 'lucide-react';
-import { apiRequest } from '../api/client';
+import { Save, Database, RotateCcw, Shield, Upload, MapPin, Download, AlertTriangle } from 'lucide-react';
+import { apiRequest, downloadFile } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { parseMapCoords } from '../utils/mapCoords';
 import { StatusBadge } from '../components/ui/StatusBadge';
@@ -15,6 +15,23 @@ export function SettingsPage() {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [newUser, setNewUser] = useState({ fullName: '', email: '', password: '', role: 'SALES_EXECUTIVE' });
   const [newCategory, setNewCategory] = useState('');
+  const [resetText, setResetText] = useState('');
+
+  useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.data?.type === 'OL_COMPANY_PIN') {
+        const { lat, lng } = ev.data;
+        setForm((prev: any) => ({
+          ...prev,
+          latitude: Number(lat),
+          longitude: Number(lng),
+          googleMapsUrl: `https://maps.google.com/?q=${lat},${lng}`,
+        }));
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
 
   useEffect(() => {
     if (settings) setForm(settings);
@@ -39,6 +56,8 @@ export function SettingsPage() {
         ...form,
         defaultGstRate: Number(form.defaultGstRate),
         financialYearStartMonth: Number(form.financialYearStartMonth),
+        latitude: form.latitude !== undefined && form.latitude !== null ? Number(form.latitude) : null,
+        longitude: form.longitude !== undefined && form.longitude !== null ? Number(form.longitude) : null,
       }),
     });
     await refreshSettings();
@@ -192,6 +211,48 @@ export function SettingsPage() {
             </div>
           </div>
 
+          <div className="pt-4 border-t border-slate-200 dark:border-navy-700 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-brand-600" /> Company Google Map Pin-Point Location
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.geolocation?.getCurrentPosition(
+                    (pos) => {
+                      const lat = pos.coords.latitude;
+                      const lng = pos.coords.longitude;
+                      setForm((prev: any) => ({
+                        ...prev,
+                        latitude: lat,
+                        longitude: lng,
+                        googleMapsUrl: `https://maps.google.com/?q=${lat},${lng}`,
+                      }));
+                      notify('Pinned current GPS location');
+                    },
+                    () => notify('Unable to read GPS location in browser', 'error')
+                  );
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-navy-700 font-semibold hover:bg-slate-50 dark:hover:bg-navy-800"
+              >
+                Use Current GPS
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <Field label="Latitude" type="number" value={String(form.latitude ?? 12.9716)} onChange={(v) => setForm({ ...form, latitude: Number(v) })} />
+              <Field label="Longitude" type="number" value={String(form.longitude ?? 77.5946)} onChange={(v) => setForm({ ...form, longitude: Number(v) })} />
+              <Field label="Google Maps URL" value={form.googleMapsUrl || ''} onChange={(v) => setForm({ ...form, googleMapsUrl: v })} />
+            </div>
+            <div className="h-56 w-full rounded-xl overflow-hidden border border-slate-200 dark:border-navy-700">
+              <iframe
+                title="Company Map Pin Picker"
+                className="w-full h-full border-0"
+                srcDoc={`<!DOCTYPE html><html><head><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/><script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script><style>html,body,#map{height:100%;margin:0;}</style></head><body><div id="map"></div><script>var lat=${Number(form.latitude ?? 12.9716)};var lng=${Number(form.longitude ?? 77.5946)};var map=L.map('map').setView([lat,lng],14);L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{maxZoom:20}).addTo(map);var m=L.marker([lat,lng]).addTo(map);map.on('click',function(e){m.setLatLng(e.latlng);window.parent.postMessage({type:'OL_COMPANY_PIN',lat:e.latlng.lat,lng:e.latlng.lng},'*');});</script></body></html>`}
+              />
+            </div>
+          </div>
+
           <div className="flex justify-end">
             <button type="submit" className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-brand-600 text-white font-semibold">
               <Save className="w-4 h-4" /> Save Configuration
@@ -237,56 +298,155 @@ export function SettingsPage() {
       )}
 
       {tab === 'backup' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+        <div className="space-y-5 text-xs">
+          {/* Import / Export All Data */}
           <div className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl p-5 space-y-3">
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold flex items-center gap-2"><Database className="w-4 h-4 text-brand-600" /> Database Backups</h3>
-              <button onClick={createBackup} className="px-3 py-1.5 rounded-lg bg-brand-600 text-white font-semibold">Create Backup Now</button>
-            </div>
-            {backups.map((b) => (
-              <div key={b.id} className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-navy-800">
-                <div>
-                  <p className="font-mono font-semibold">{b.fileName}</p>
-                  <p className="text-slate-400">{(b.sizeBytes / 1024).toFixed(1)} KB • {new Date(b.createdAt).toLocaleString('en-IN')}</p>
-                </div>
-                <button
-                  onClick={async () => {
-                    if (!confirm('Restore database from this backup?')) return;
-                    await apiRequest(`/system/backups/${b.id}/restore`, { method: 'POST' });
-                    notify('Database restored');
+            <h3 className="text-sm font-bold">Import & Export Web App Data</h3>
+            <p className="text-slate-500">Export your entire database as a portable JSON file or CSV sheets, or import a previously exported JSON file.</p>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => downloadFile('/system/export-all', `omniverse-full-export-${new Date().toISOString().slice(0, 10)}.json`)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold"
+              >
+                <Download className="w-4 h-4" /> Export Full Data (JSON)
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadFile('/system/export/clients', 'omniverse-clients.csv')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border font-semibold"
+              >
+                Export Clients CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadFile('/system/export/invoices', 'omniverse-invoices.csv')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border font-semibold"
+              >
+                Export Invoices CSV
+              </button>
+              <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-emerald-600 text-emerald-700 dark:text-emerald-400 font-semibold cursor-pointer">
+                <Upload className="w-4 h-4" /> Import JSON Data
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const text = await file.text();
+                      const json = JSON.parse(text);
+                      const res = await apiRequest<{ message: string; imported: Record<string, number> }>('/system/import-all', {
+                        method: 'POST',
+                        body: JSON.stringify(json),
+                      });
+                      notify(`Imported: ${JSON.stringify(res.imported)}`);
+                      loadSystemData();
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : 'Import failed', 'error');
+                    }
                   }}
-                  className="px-2.5 py-1 rounded border text-amber-600 font-semibold"
-                >
-                  Restore
-                </button>
-              </div>
-            ))}
+                />
+              </label>
+            </div>
           </div>
 
-          <div className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl p-5 space-y-3">
-            <h3 className="text-sm font-bold flex items-center gap-2"><RotateCcw className="w-4 h-4 text-emerald-600" /> Deleted Record Recovery</h3>
-            {trash && (
-              <div className="space-y-2 max-h-64 overflow-y-auto">
-                {trash.clients?.map((c: any) => (
-                  <div key={c.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-navy-800">
-                    <span>Client: {c.companyName} ({c.clientCode})</span>
-                    <button onClick={() => restoreRecord('Client', c.id)} className="text-brand-600 font-semibold">Restore</button>
-                  </div>
-                ))}
-                {trash.quotations?.map((q: any) => (
-                  <div key={q.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-navy-800">
-                    <span>Quotation: {q.quotationNumber}</span>
-                    <button onClick={() => restoreRecord('Quotation', q.id)} className="text-brand-600 font-semibold">Restore</button>
-                  </div>
-                ))}
-                {trash.expenses?.map((e: any) => (
-                  <div key={e.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-navy-800">
-                    <span>Expense: {e.title}</span>
-                    <button onClick={() => restoreRecord('Expense', e.id)} className="text-brand-600 font-semibold">Restore</button>
-                  </div>
-                ))}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl p-5 space-y-3">
+              <div className="flex justify-between items-center">
+                <h3 className="text-sm font-bold flex items-center gap-2"><Database className="w-4 h-4 text-brand-600" /> Database Backups</h3>
+                <button onClick={createBackup} className="px-3 py-1.5 rounded-lg bg-brand-600 text-white font-semibold">Create Backup Now</button>
               </div>
-            )}
+              {backups.map((b) => (
+                <div key={b.id} className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-navy-800">
+                  <div>
+                    <p className="font-mono font-semibold">{b.fileName}</p>
+                    <p className="text-slate-400">{(b.sizeBytes / 1024).toFixed(1)} KB • {new Date(b.createdAt).toLocaleString('en-IN')}</p>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      if (!confirm('Restore database from this backup?')) return;
+                      await apiRequest(`/system/backups/${b.id}/restore`, { method: 'POST' });
+                      notify('Database restored');
+                    }}
+                    className="px-2.5 py-1 rounded border text-amber-600 font-semibold"
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl p-5 space-y-3">
+              <h3 className="text-sm font-bold flex items-center gap-2"><RotateCcw className="w-4 h-4 text-emerald-600" /> Deleted Record Recovery</h3>
+              {trash && (
+                <div className="space-y-2 max-h-64 overflow-y-auto">
+                  {trash.clients?.map((c: any) => (
+                    <div key={c.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-navy-800">
+                      <span>Client: {c.companyName} ({c.clientCode})</span>
+                      <button onClick={() => restoreRecord('Client', c.id)} className="text-brand-600 font-semibold">Restore</button>
+                    </div>
+                  ))}
+                  {trash.quotations?.map((q: any) => (
+                    <div key={q.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-navy-800">
+                      <span>Quotation: {q.quotationNumber}</span>
+                      <button onClick={() => restoreRecord('Quotation', q.id)} className="text-brand-600 font-semibold">Restore</button>
+                    </div>
+                  ))}
+                  {trash.invoices?.map((inv: any) => (
+                    <div key={inv.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-navy-800">
+                      <span>Invoice: {inv.invoiceNumber}</span>
+                      <button onClick={() => restoreRecord('Invoice', inv.id)} className="text-brand-600 font-semibold">Restore</button>
+                    </div>
+                  ))}
+                  {trash.expenses?.map((e: any) => (
+                    <div key={e.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-navy-800">
+                      <span>Expense: {e.title}</span>
+                      <button onClick={() => restoreRecord('Expense', e.id)} className="text-brand-600 font-semibold">Restore</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Danger Zone: Wipe Everything */}
+          <div className="bg-red-50/70 dark:bg-red-950/20 border border-red-300 dark:border-red-800 rounded-xl p-5 space-y-3">
+            <h3 className="text-sm font-bold text-red-700 dark:text-red-400 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4" /> Danger Zone: Wipe All Website Data
+            </h3>
+            <p className="text-slate-600 dark:text-slate-300">
+              This permanently erases all clients, leads, quotations, purchase orders, invoices, payments, expenses, employees, payroll, projects, and analytics while preserving your Owner account and company settings. Type <b>RESET</b> below to proceed.
+            </p>
+            <div className="flex flex-wrap gap-2 items-center">
+              <input
+                placeholder="Type RESET to confirm"
+                value={resetText}
+                onChange={(e) => setResetText(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-700 bg-white dark:bg-navy-950 font-mono"
+              />
+              <button
+                type="button"
+                disabled={resetText.trim() !== 'RESET'}
+                onClick={async () => {
+                  try {
+                    const res = await apiRequest<{ message: string }>('/system/reset', {
+                      method: 'POST',
+                      body: JSON.stringify({ confirmation: resetText.trim() }),
+                    });
+                    notify(res.message);
+                    setResetText('');
+                    loadSystemData();
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Reset failed', 'error');
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold disabled:opacity-40"
+              >
+                Wipe Everything Now
+              </button>
+            </div>
           </div>
         </div>
       )}

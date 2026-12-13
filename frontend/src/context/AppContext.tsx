@@ -11,6 +11,8 @@ export interface BusinessSettingsData {
   city: string;
   state: string;
   country: string;
+  latitude?: number | null;
+  longitude?: number | null;
   phone: string;
   email: string;
   website: string;

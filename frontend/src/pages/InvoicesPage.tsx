@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer, Ban, CreditCard, AlertTriangle } from 'lucide-react';
+import { Plus, Printer, Ban, CreditCard, AlertTriangle, Pencil, Trash2 } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { DataTable, ColumnDef } from '../components/ui/DataTable';
@@ -15,6 +15,8 @@ export function InvoicesPage() {
   const [products, setProducts] = useState<any[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [payModal, setPayModal] = useState<any | null>(null);
+  const [editModal, setEditModal] = useState<any | null>(null);
+  const [editForm, setEditForm] = useState({ dueDate: '', notes: '', invoiceType: 'TAX_INVOICE' });
   const [printDoc, setPrintDoc] = useState<PrintDocumentPayload | null>(null);
   const [creditWarning, setCreditWarning] = useState<string | null>(null);
 
@@ -204,10 +206,38 @@ export function InvoicesPage() {
               <Printer className="w-4 h-4 text-brand-600" />
             </button>
             {r.status !== 'CANCELLED' && (
-              <button onClick={() => handleCancel(r)} title="Cancel Invoice" className="p-1.5 rounded text-red-500 hover:bg-red-50">
+              <button
+                onClick={() => {
+                  setEditModal(r);
+                  setEditForm({
+                    dueDate: new Date(r.dueDate).toISOString().slice(0, 10),
+                    notes: r.notes || '',
+                    invoiceType: r.invoiceType,
+                  });
+                }}
+                title="Edit Invoice"
+                className="p-1.5 rounded text-slate-600 hover:bg-slate-100 dark:hover:bg-navy-800"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            )}
+            {r.status !== 'CANCELLED' && (
+              <button onClick={() => handleCancel(r)} title="Cancel Invoice" className="p-1.5 rounded text-amber-600 hover:bg-amber-50">
                 <Ban className="w-4 h-4" />
               </button>
             )}
+            <button
+              onClick={async () => {
+                if (!confirm(`Move invoice ${r.invoiceNumber} to trash?`)) return;
+                await apiRequest(`/invoices/${r.id}`, { method: 'DELETE' });
+                notify('Invoice moved to trash', 'info');
+                load();
+              }}
+              title="Delete Invoice"
+              className="p-1.5 rounded text-red-500 hover:bg-red-50"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
           </div>
         )}
       />
@@ -293,6 +323,44 @@ export function InvoicesPage() {
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPayModal(null)} className="px-4 py-2 rounded-lg border">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold">Save Receipt</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Invoice Modal */}
+      <Modal open={!!editModal} onClose={() => setEditModal(null)} title={`Edit Invoice ${editModal?.invoiceNumber || ''}`}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await apiRequest(`/invoices/${editModal.id}`, {
+              method: 'PUT',
+              body: JSON.stringify(editForm),
+            });
+            notify('Invoice updated');
+            setEditModal(null);
+            load();
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div>
+            <label className="block font-medium mb-1">Invoice Type</label>
+            <select value={editForm.invoiceType} onChange={(e) => setEditForm({ ...editForm, invoiceType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+              {['TAX_INVOICE', 'PROFORMA', 'ADVANCE', 'FINAL', 'CREDIT_NOTE', 'DEBIT_NOTE', 'RECURRING'].map((t) => (
+                <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Due Date</label>
+            <input type="date" required value={editForm.dueDate} onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Notes</label>
+            <textarea rows={3} value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditModal(null)} className="px-4 py-2 rounded-lg border">Cancel</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Save Changes</button>
           </div>
         </form>
       </Modal>

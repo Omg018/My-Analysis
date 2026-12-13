@@ -130,6 +130,34 @@ router.post(
   })
 );
 
+router.put(
+  '/expenses/:id',
+  authenticate,
+  requirePermission('finance'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id);
+    const data = expenseSchema.partial().parse(req.body);
+    const existing = await prisma.expense.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Expense not found' });
+
+    const nextAmount = data.amount !== undefined ? toDecimal(data.amount) : toDecimal(existing.amount);
+    const nextGst = data.gstAmount !== undefined ? toDecimal(data.gstAmount) : toDecimal(existing.gstAmount);
+    const totalAmount = roundMoney(nextAmount.plus(nextGst));
+
+    const updated = await prisma.expense.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(data.expenseDate ? { expenseDate: new Date(data.expenseDate) } : {}),
+        amount: roundMoney(nextAmount),
+        gstAmount: roundMoney(nextGst),
+        totalAmount,
+      },
+    });
+    res.json(updated);
+  })
+);
+
 router.delete(
   '/expenses/:id',
   authenticate,

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Omniverse Logix</string>
+    <string name="widget_kpi_name">Omniverse KPI Summary</string>
+    <string name="widget_actions_name">Omniverse Quick Actions</string>
+    <string name="widget_alerts_name">Omniverse Alerts &amp; Follow-ups</string>
+</resources>
+

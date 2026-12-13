@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer, Trash2 } from 'lucide-react';
+import { Plus, Printer, Trash2, Pencil } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
@@ -17,6 +17,7 @@ export function FinancePage() {
   const [summary, setSummary] = useState<any | null>(null);
   const [expenses, setExpenses] = useState<any[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintDocumentPayload | null>(null);
 
   const [form, setForm] = useState({
@@ -45,15 +46,25 @@ export function FinancePage() {
 
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/finance/expenses', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...form,
-        amount: Number(form.amount),
-        gstAmount: Number(form.gstAmount),
-      }),
-    });
-    notify('Expense recorded');
+    const payload = {
+      ...form,
+      amount: Number(form.amount),
+      gstAmount: Number(form.gstAmount),
+    };
+    if (editingExpenseId) {
+      await apiRequest(`/finance/expenses/${editingExpenseId}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      notify('Expense updated');
+    } else {
+      await apiRequest('/finance/expenses', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      notify('Expense recorded');
+    }
+    setEditingExpenseId(null);
     setModalOpen(false);
     load();
   };
@@ -199,8 +210,27 @@ export function FinancePage() {
                 <td className="px-4 py-3">{e.category.replace(/_/g, ' ')}</td>
                 <td className="px-4 py-3 font-medium">{e.title} {e.vendorName ? `(${e.vendorName})` : ''}</td>
                 <td className="px-4 py-3 text-right font-bold text-rose-600">{formatMoney(e.totalAmount)}</td>
-                <td className="px-4 py-3 text-right">
-                  <button onClick={async () => { await apiRequest(`/finance/expenses/${e.id}`, { method: 'DELETE' }); notify('Expense moved to trash', 'info'); load(); }} className="p-1 text-red-500">
+                <td className="px-4 py-3 text-right space-x-1">
+                  <button
+                    onClick={() => {
+                      setEditingExpenseId(e.id);
+                      setForm({
+                        category: e.category,
+                        title: e.title,
+                        amount: e.amount,
+                        gstAmount: e.gstAmount,
+                        paymentMode: e.paymentMode,
+                        vendorName: e.vendorName || '',
+                        expenseDate: new Date(e.expenseDate).toISOString().slice(0, 10),
+                      });
+                      setModalOpen(true);
+                    }}
+                    className="p-1 text-slate-600 hover:text-brand-600"
+                    title="Edit Expense"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button onClick={async () => { await apiRequest(`/finance/expenses/${e.id}`, { method: 'DELETE' }); notify('Expense moved to trash', 'info'); load(); }} className="p-1 text-red-500" title="Delete Expense">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </td>

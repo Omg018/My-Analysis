@@ -1,0 +1,12 @@
+# Android build artifacts & local SDK config
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+*.apk
+
+# Node / Prisma temp & runtime artifacts
+backend/node_modules/.prisma/client/*.tmp*
+backend/uploads/
+backend/backups/
+.env

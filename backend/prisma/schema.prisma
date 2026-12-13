@@ -44,6 +44,8 @@ model BusinessSettings {
   city                   String   @default("Bengaluru")
   state                  String   @default("Karnataka")
   country                String   @default("India")
+  latitude               Float?   @default(12.9716)
+  longitude              Float?   @default(77.5946)
   phone                  String   @default("+91 98765 43210")
   email                  String   @default("contact@omniverselogix.com")
   website                String   @default("https://omniverselogix.com")

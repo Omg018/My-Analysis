@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, LayoutGrid, List, Printer } from 'lucide-react';
+import { Plus, LayoutGrid, List, Printer, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
@@ -106,25 +106,38 @@ export function ProjectsPage() {
                   <div key={p.id} className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-lg p-3.5 text-xs space-y-2 shadow-sm">
                     <div className="flex justify-between items-start">
                       <span className="font-mono text-[10px] text-brand-600 font-semibold">{p.projectCode}</span>
-                      <button
-                        onClick={() =>
-                          setPrintDoc({
-                            docTitle: 'PROJECT STATUS REPORT',
-                            docNumber: p.projectCode,
-                            docDate: new Date().toLocaleDateString('en-IN'),
-                            client: p.client,
-                            columns: [{ header: 'Task' }, { header: 'Assigned To' }, { header: 'Status' }],
-                            rows: p.tasks.map((t: any) => [t.title, t.assignedTo?.fullName || '-', t.status]),
-                            totals: [
-                              { label: 'Project Value', value: formatMoney(p.projectValue) },
-                              { label: 'Expenses', value: formatMoney(p.projectExpenses) },
-                              { label: 'Profitability', value: formatMoney(p.profitability), bold: true },
-                            ],
-                          })
-                        }
-                      >
-                        <Printer className="w-3.5 h-3.5 text-slate-400 hover:text-brand-600" />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() =>
+                            setPrintDoc({
+                              docTitle: 'PROJECT STATUS REPORT',
+                              docNumber: p.projectCode,
+                              docDate: new Date().toLocaleDateString('en-IN'),
+                              client: p.client,
+                              columns: [{ header: 'Task' }, { header: 'Assigned To' }, { header: 'Status' }],
+                              rows: p.tasks.map((t: any) => [t.title, t.assignedTo?.fullName || '-', t.status]),
+                              totals: [
+                                { label: 'Project Value', value: formatMoney(p.projectValue) },
+                                { label: 'Expenses', value: formatMoney(p.projectExpenses) },
+                                { label: 'Profitability', value: formatMoney(p.profitability), bold: true },
+                              ],
+                            })
+                          }
+                        >
+                          <Printer className="w-3.5 h-3.5 text-slate-400 hover:text-brand-600" />
+                        </button>
+                        <button
+                          onClick={async () => {
+                            if (!confirm(`Delete project ${p.name}?`)) return;
+                            await apiRequest(`/projects/${p.id}`, { method: 'DELETE' });
+                            notify('Project moved to trash', 'info');
+                            load();
+                          }}
+                          title="Delete Project"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                        </button>
+                      </div>
                     </div>
                     <p className="font-bold text-sm">{p.name}</p>
                     <p className="text-slate-400">{p.client?.companyName}</p>

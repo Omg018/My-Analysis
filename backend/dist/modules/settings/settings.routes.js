@@ -36,6 +36,8 @@ const updateSettingsSchema = zod_1.z.object({
     city: zod_1.z.string().optional(),
     state: zod_1.z.string().optional(),
     country: zod_1.z.string().optional(),
+    latitude: zod_1.z.number().nullable().optional(),
+    longitude: zod_1.z.number().nullable().optional(),
     phone: zod_1.z.string().optional(),
     email: zod_1.z.string().optional(),
     website: zod_1.z.string().optional(),
