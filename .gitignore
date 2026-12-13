@@ -10,3 +10,4 @@ backend/node_modules/.prisma/client/*.tmp*
 backend/uploads/
 backend/backups/
 .env
+
