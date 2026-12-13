@@ -80,6 +80,8 @@ fun AiCopilotScreen(
 
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var busyStatus by remember { mutableStateOf("Connecting to Gemini...") }
+    var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // Voice closed by default; user activates via speaker icon anytime
     var speakReplies by remember { mutableStateOf(false) }
     var isSpeaking by remember { mutableStateOf(false) }
@@ -169,22 +171,39 @@ fun AiCopilotScreen(
         persistCurrent(withUser, newTitle)
 
         busy = true
-        scope.launch {
-            val res = agent.chatAndExecute(finalPrompt, img)
-            val botBubble = SavedChatBubble(
-                isUser = false,
-                text = res.reply,
-                actions = res.actionsExecuted,
-                links = res.changedRoutes
-            )
-            persistCurrent(withUser + botBubble, newTitle)
-            if (res.requiresWebRefresh) {
-                onDataMutated()
+        busyStatus = "Connecting to Gemini..."
+        activeJob?.cancel()
+        activeJob = scope.launch {
+            try {
+                val res = agent.chatAndExecute(finalPrompt, img) { status ->
+                    scope.launch { busyStatus = status }
+                }
+                val botBubble = SavedChatBubble(
+                    isUser = false,
+                    text = res.reply,
+                    actions = res.actionsExecuted,
+                    links = res.changedRoutes
+                )
+                persistCurrent(withUser + botBubble, newTitle)
+                if (res.requiresWebRefresh) {
+                    onDataMutated()
+                }
+                if (speakReplies) {
+                    speakText(res.reply)
+                }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                val cancelBubble = SavedChatBubble(isUser = false, text = "Stopped request.")
+                persistCurrent(withUser + cancelBubble, newTitle)
+            } catch (e: Throwable) {
+                val errBubble = SavedChatBubble(
+                    isUser = false,
+                    text = "Error: ${e.message ?: "Request failed. Please check your internet or API key."}"
+                )
+                persistCurrent(withUser + errBubble, newTitle)
+            } finally {
+                busy = false
+                activeJob = null
             }
-            if (speakReplies) {
-                speakText(res.reply)
-            }
-            busy = false
         }
     }
 
@@ -404,10 +423,19 @@ fun AiCopilotScreen(
             }
             if (busy) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Gemini is executing...", fontSize = 12.sp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth().padding(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(busyStatus, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { activeJob?.cancel() }) {
+                            Text("Stop", fontSize = 12.sp, color = Color(0xFFF87171))
+                        }
                     }
                 }
             }

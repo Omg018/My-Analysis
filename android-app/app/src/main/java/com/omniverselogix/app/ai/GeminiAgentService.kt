@@ -28,8 +28,9 @@ class GeminiAgentService(
     private val api: OmniverseApi
 ) {
     private val http = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
@@ -221,110 +222,154 @@ class GeminiAgentService(
         ))))
     }
 
-    suspend fun chatAndExecute(userPrompt: String, imageBase64: String? = null): AiChatResponse = withContext(Dispatchers.IO) {
-        val apiKey = prefs.geminiApiKey.trim()
-        if (apiKey.isBlank()) {
-            val res = api.request("POST", "/analytics/assistant", JSONObject().put("question", userPrompt))
-            return@withContext if (res.ok) {
-                val answer = JSONObject(res.body).optString("answer", "No response")
-                AiChatResponse(
-                    reply = "$answer\n\n(Add your Gemini API key in Settings to unlock full AI editing & context.)",
-                    actionsExecuted = emptyList()
-                )
-            } else {
-                AiChatResponse("Please sign in on the Settings tab and save your Gemini API key to use AI Copilot.")
-            }
-        }
-
-        val actionsLog = mutableListOf<String>()
-        val changedRoutes = linkedSetOf<String>()
-        var mutated = false
-
-        val contentArr = JSONArray().apply {
-            put(JSONObject().put("type", "text").put("text", userPrompt))
-            if (!imageBase64.isNullOrBlank()) {
-                put(JSONObject().put("type", "image").put("data", imageBase64).put("mime_type", "image/jpeg"))
-            }
-        }
-
-        val currentTurnSteps = mutableListOf<JSONObject>()
-        val userStep = JSONObject().put("type", "user_input").put("content", contentArr)
-        currentTurnSteps.add(userStep)
-
-        val workingHistory = JSONArray()
-        sessionTurns.takeLast(6).forEach { turn ->
-            turn.forEach { workingHistory.put(it) }
-        }
-        workingHistory.put(userStep)
-
-        val systemInstruction = "You are Omniverse Logix AI Operations Copilot with full access to read, analyze, create, edit, and manage the entire platform (CRM, Leads, Products, Quotations, Invoices, Payments, Finance, Intelligence, Employees, Projects, Marketing, Settings). Always respect user permissions enforced by tools. Search IDs first before editing or deleting. When you change anything, mention the exact change clearly and concisely in INR (₹)."
-
-        for (round in 0 until 6) {
-            val (respJson, errMsg) = callGeminiWithFallback(apiKey, systemInstruction, workingHistory)
-            if (respJson == null) {
-                return@withContext AiChatResponse(errMsg ?: "Gemini request failed.", actionsLog, changedRoutes.toList(), mutated)
+    suspend fun chatAndExecute(
+        userPrompt: String,
+        imageBase64: String? = null,
+        onStatus: (String) -> Unit = {}
+    ): AiChatResponse = withContext(Dispatchers.IO) {
+        try {
+            val apiKey = prefs.geminiApiKey.trim()
+            if (apiKey.isBlank()) {
+                onStatus("Querying Omniverse assistant...")
+                val res = api.request("POST", "/analytics/assistant", JSONObject().put("question", userPrompt))
+                return@withContext if (res.ok) {
+                    val answer = JSONObject(res.body).optString("answer", "No response")
+                    AiChatResponse(
+                        reply = "$answer\n\n(Add your Gemini API key in Settings to unlock full AI editing & context.)",
+                        actionsExecuted = emptyList()
+                    )
+                } else {
+                    AiChatResponse("Please sign in on the Settings tab and save your Gemini API key to use AI Copilot.")
+                }
             }
 
-            val steps = respJson.optJSONArray("steps") ?: JSONArray()
-            val pendingCalls = mutableListOf<JSONObject>()
-            val textOutputs = mutableListOf<String>()
+            val actionsLog = mutableListOf<String>()
+            val changedRoutes = linkedSetOf<String>()
+            var mutated = false
 
-            for (i in 0 until steps.length()) {
-                val step = steps.getJSONObject(i)
-                workingHistory.put(step)
-                currentTurnSteps.add(step)
-                when (step.optString("type")) {
-                    "function_call" -> pendingCalls.add(step)
-                    "model_output" -> {
-                        val content = step.optJSONArray("content")
-                        if (content != null) {
-                            for (j in 0 until content.length()) {
-                                val part = content.getJSONObject(j)
-                                if (part.optString("type") == "text") {
-                                    textOutputs.add(part.optString("text"))
+            val contentArr = JSONArray().apply {
+                put(JSONObject().put("type", "text").put("text", userPrompt))
+                if (!imageBase64.isNullOrBlank()) {
+                    put(JSONObject().put("type", "image").put("data", imageBase64).put("mime_type", "image/jpeg"))
+                }
+            }
+
+            val userStep = JSONObject().put("type", "user_input").put("content", contentArr)
+
+            val workingHistory = JSONArray()
+            // Only replay clean text turns (user_input + model_output) so context stays fast & never bloats
+            sessionTurns.takeLast(6).forEach { turn ->
+                turn.forEach { step ->
+                    val t = step.optString("type")
+                    if (t == "user_input" || t == "model_output") {
+                        workingHistory.put(step)
+                    }
+                }
+            }
+            workingHistory.put(userStep)
+
+            val systemInstruction = "You are Omniverse Logix AI Operations Copilot with full access to read, analyze, create, edit, and manage the entire platform (CRM, Leads, Products, Quotations, Invoices, Payments, Finance, Intelligence, Employees, Projects, Marketing, Settings). Always respect user permissions enforced by tools. Search IDs first before editing or deleting. When you change anything, mention the exact change clearly and concisely in INR (₹)."
+
+            for (round in 0 until 6) {
+                onStatus(if (round == 0) "Thinking with Gemini..." else "Processing tool results (step ${round + 1})...")
+                val (respJson, errMsg) = callGeminiWithFallback(apiKey, systemInstruction, workingHistory)
+                if (respJson == null) {
+                    return@withContext AiChatResponse(errMsg ?: "Gemini request failed.", actionsLog, changedRoutes.toList(), mutated)
+                }
+
+                val steps = respJson.optJSONArray("steps") ?: JSONArray()
+                val pendingCalls = mutableListOf<JSONObject>()
+                val textOutputs = mutableListOf<String>()
+
+                for (i in 0 until steps.length()) {
+                    val step = steps.getJSONObject(i)
+                    workingHistory.put(step)
+                    when (step.optString("type")) {
+                        "function_call" -> pendingCalls.add(step)
+                        "model_output" -> {
+                            val content = step.optJSONArray("content")
+                            if (content != null) {
+                                for (j in 0 until content.length()) {
+                                    val part = content.getJSONObject(j)
+                                    if (part.optString("type") == "text") {
+                                        textOutputs.add(part.optString("text"))
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            if (pendingCalls.isEmpty()) {
-                val memoryTurn = currentTurnSteps.mapIndexed { idx, step ->
-                    if (idx == 0 && !imageBase64.isNullOrBlank()) {
-                        JSONObject().put("type", "user_input").put(
-                            "content",
-                            JSONArray().put(JSONObject().put("type", "text").put("text", "[Image attached] $userPrompt"))
-                        )
-                    } else step
+                // Fallback in case endpoint returns legacy `outputs` array instead of `steps`
+                if (steps.length() == 0 && respJson.has("outputs")) {
+                    val outputs = respJson.optJSONArray("outputs") ?: JSONArray()
+                    for (i in 0 until outputs.length()) {
+                        val out = outputs.optJSONObject(i) ?: continue
+                        if (out.optString("type") == "text") {
+                            textOutputs.add(out.optString("text"))
+                        }
+                    }
                 }
-                sessionTurns.add(memoryTurn)
-                if (sessionTurns.size > 10) sessionTurns.removeAt(0)
 
-                val finalMsg = textOutputs.joinToString("\n").ifBlank { "Done." }
-                return@withContext AiChatResponse(finalMsg, actionsLog, changedRoutes.toList(), mutated)
+                if (respJson.optString("status") == "failed" && textOutputs.isEmpty() && pendingCalls.isEmpty()) {
+                    val failMsg = respJson.optJSONObject("error")?.optString("message") ?: "Interaction failed on Gemini server."
+                    return@withContext AiChatResponse("Gemini failed: $failMsg", actionsLog, changedRoutes.toList(), mutated)
+                }
+
+                if (pendingCalls.isEmpty()) {
+                    val finalMsg = textOutputs.joinToString("\n").ifBlank { "Done." }
+                    // Store lean conversational turn (text-only user_input + model_output) to prevent payload bloat
+                    val cleanUserStep = JSONObject().put("type", "user_input").put(
+                        "content",
+                        JSONArray().put(
+                            JSONObject().put("type", "text").put(
+                                "text",
+                                if (!imageBase64.isNullOrBlank()) "[Image attached] $userPrompt" else userPrompt
+                            )
+                        )
+                    )
+                    val cleanModelStep = JSONObject().put("type", "model_output").put(
+                        "content",
+                        JSONArray().put(JSONObject().put("type", "text").put("text", finalMsg))
+                    )
+                    sessionTurns.add(listOf(cleanUserStep, cleanModelStep))
+                    if (sessionTurns.size > 10) sessionTurns.removeAt(0)
+
+                    return@withContext AiChatResponse(finalMsg, actionsLog, changedRoutes.toList(), mutated)
+                }
+
+                for (call in pendingCalls) {
+                    val name = call.optString("name")
+                    val callId = call.optString("id")
+                    val args = call.optJSONObject("arguments") ?: JSONObject()
+                    onStatus("Running $name...")
+                    val outcome = try {
+                        executeTool(name, args)
+                    } catch (e: Exception) {
+                        ToolOutcome("{\"error\":\"Tool $name failed: ${e.message}\"}", false, "Tool error: $name")
+                    }
+                    if (outcome.mutated) mutated = true
+                    if (outcome.summary.isNotBlank()) actionsLog.add(outcome.summary)
+                    outcome.route?.let { changedRoutes.add(it) }
+
+                    // Cap oversized tool JSON payloads so Gemini never times out
+                    val safeResult = if (outcome.resultJson.length > 14000) {
+                        outcome.resultJson.take(14000) + "...(truncated)"
+                    } else outcome.resultJson
+
+                    val resultStep = JSONObject()
+                        .put("type", "function_result")
+                        .put("name", name)
+                        .put("call_id", callId)
+                        .put("result", JSONArray().put(JSONObject().put("type", "text").put("text", safeResult)))
+                    workingHistory.put(resultStep)
+                }
             }
 
-            for (call in pendingCalls) {
-                val name = call.optString("name")
-                val callId = call.optString("id")
-                val args = call.optJSONObject("arguments") ?: JSONObject()
-                val outcome = executeTool(name, args)
-                if (outcome.mutated) mutated = true
-                if (outcome.summary.isNotBlank()) actionsLog.add(outcome.summary)
-                outcome.route?.let { changedRoutes.add(it) }
-
-                val resultStep = JSONObject()
-                    .put("type", "function_result")
-                    .put("name", name)
-                    .put("call_id", callId)
-                    .put("result", JSONArray().put(JSONObject().put("type", "text").put("text", outcome.resultJson)))
-                workingHistory.put(resultStep)
-                currentTurnSteps.add(resultStep)
-            }
+            AiChatResponse("Completed requested operations.", actionsLog, changedRoutes.toList(), mutated)
+        } catch (e: Throwable) {
+            AiChatResponse("AI Copilot error: ${e.message ?: "Unexpected failure"}")
         }
-
-        AiChatResponse("Completed requested operations.", actionsLog, changedRoutes.toList(), mutated)
     }
 
     private fun callGeminiWithFallback(
@@ -351,6 +396,7 @@ class GeminiAgentService(
             val req = Request.Builder()
                 .url(endpoint)
                 .addHeader("x-goog-api-key", apiKey)
+                .addHeader("Api-Revision", "2026-05-20")
                 .addHeader("Content-Type", "application/json")
                 .post(body.toString().toRequestBody(jsonMedia))
                 .build()
