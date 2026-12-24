@@ -12,6 +12,8 @@ export function CommissionsPage() {
   const [commissions, setCommissions] = useState<any[]>([]);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
+  const [clients, setClients] = useState<any[]>([]);
+  const [selectedPartnerClientId, setSelectedPartnerClientId] = useState('');
   const [partnerModal, setPartnerModal] = useState(false);
   const [editingPartnerId, setEditingPartnerId] = useState<string | null>(null);
   const [commModal, setCommModal] = useState(false);
@@ -51,6 +53,7 @@ export function CommissionsPage() {
   useEffect(() => {
     apiRequest<any[]>('/invoices').then(setInvoices).catch(() => {});
     apiRequest<any[]>('/employees').then(setEmployees).catch(() => {});
+    apiRequest<{ items: any[] }>('/clients?limit=200').then((r) => setClients(r.items)).catch(() => {});
   }, []);
 
   const savePartner = async (e: React.FormEvent) => {
@@ -165,6 +168,7 @@ export function CommissionsPage() {
           <button
             onClick={() => {
               setEditingPartnerId(null);
+              setSelectedPartnerClientId('');
               setPForm({ name: '', shopName: '', phone: '', email: '', partnerType: 'SHOP_OWNER', defaultCommissionType: 'PERCENTAGE', defaultCommissionRate: 10 });
               setPartnerModal(true);
             }}
@@ -194,6 +198,7 @@ export function CommissionsPage() {
                 <button
                   onClick={() => {
                     setEditingPartnerId(p.id);
+                    setSelectedPartnerClientId('');
                     setPForm({
                       name: p.name,
                       shopName: p.shopName || '',
@@ -274,18 +279,66 @@ export function CommissionsPage() {
       {/* Partner Modal */}
       <Modal open={partnerModal} onClose={() => { setPartnerModal(false); setEditingPartnerId(null); }} title={editingPartnerId ? 'Edit Referral Partner' : 'Add Referral Partner / Shop Owner'}>
         <form onSubmit={savePartner} className="space-y-3 text-xs">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Partner Full Name *</label>
-            <input required value={pForm.name} onChange={(e) => setPForm({ ...pForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Shop / Business Name</label>
-            <input value={pForm.shopName} onChange={(e) => setPForm({ ...pForm, shopName: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+          {!editingPartnerId && (
+            <SearchableSelect
+              label="Pick from Existing Clients (Optional)"
+              value={selectedPartnerClientId}
+              onChange={(clientId) => {
+                setSelectedPartnerClientId(clientId);
+                const c = clients.find((cl) => cl.id === clientId);
+                if (c) {
+                  setPForm((prev) => ({
+                    ...prev,
+                    name: c.ownerName || c.contactPerson || c.companyName || '',
+                    shopName: c.companyName || '',
+                    phone: c.primaryMobile || '',
+                    email: c.email || '',
+                    partnerType: 'CLIENT',
+                  }));
+                }
+              }}
+              options={clients.map((c) => ({
+                value: c.id,
+                label: c.companyName,
+                subLabel: `${c.ownerName ? `${c.ownerName} • ` : ''}${c.primaryMobile}${c.city ? ` • ${c.city}` : ''}`,
+              }))}
+              emptyOptionLabel="-- Or Add New / External Partner Below --"
+              placeholder="Search existing client by shop, owner, mobile..."
+            />
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Partner Full Name *</label>
+              <input required placeholder="Enter partner name" value={pForm.name} onChange={(e) => setPForm({ ...pForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Shop / Business Name</label>
+              <input placeholder="Optional shop/business name" value={pForm.shopName} onChange={(e) => setPForm({ ...pForm, shopName: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Phone Number *</label>
-              <input required value={pForm.phone} onChange={(e) => setPForm({ ...pForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+              <input required placeholder="Mobile number" value={pForm.phone} onChange={(e) => setPForm({ ...pForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Email Address (Optional)</label>
+              <input type="email" placeholder="partner@email.com" value={pForm.email} onChange={(e) => setPForm({ ...pForm, email: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Partner Type</label>
+              <select value={pForm.partnerType} onChange={(e) => setPForm({ ...pForm, partnerType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                <option value="SHOP_OWNER">Shop Owner</option>
+                <option value="CLIENT">Existing Client</option>
+                <option value="MARKETING_PARTNER">Marketing Partner</option>
+                <option value="CONSULTANT">Consultant / Broker</option>
+                <option value="OTHER">Other External Person</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Default Commission Type</label>
+              <select value={pForm.defaultCommissionType} onChange={(e) => setPForm({ ...pForm, defaultCommissionType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                <option value="PERCENTAGE">Percentage (%)</option>
+                <option value="FIXED">Fixed Amount (₹)</option>
+              </select>
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Default Commission Rate</label>

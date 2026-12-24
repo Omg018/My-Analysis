@@ -4,7 +4,7 @@ import { ArrowLeft, Phone, Mail, MapPin, CheckCircle2, Printer, Upload } from 'l
 import { apiRequest, fileUrl } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { parseMapCoords, parseCoordsPair, haversineKm, resolveMapInput, LatLng } from '../utils/mapCoords';
-import { geocodeAddress } from '../utils/geocode';
+import { geocodeAddress, reverseGeocode } from '../utils/geocode';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { PrintDocumentModal, PrintDocumentPayload } from '../components/print/PrintDocumentModal';
 
@@ -91,6 +91,7 @@ export function ClientDetailPage() {
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
         const url = `https://maps.google.com/?q=${lat},${lng}`;
         const nextDist = officeCoords ? Number(haversineKm(officeCoords, { lat, lng }).toFixed(1)) : undefined;
+        const addr = await reverseGeocode(lat, lng);
         await apiRequest(`/clients/${id}`, {
           method: 'PUT',
           body: JSON.stringify({
@@ -98,10 +99,25 @@ export function ClientDetailPage() {
             latitude: lat,
             longitude: lng,
             ...(nextDist !== undefined ? { distanceKm: nextDist } : {}),
+            ...(addr
+              ? {
+                  ...(addr.fullAddress ? { fullAddress: addr.fullAddress } : {}),
+                  ...(addr.area ? { area: addr.area } : {}),
+                  ...(addr.city ? { city: addr.city } : {}),
+                  ...(addr.district ? { district: addr.district } : {}),
+                  ...(addr.state ? { state: addr.state } : {}),
+                  ...(addr.country ? { country: addr.country } : {}),
+                  ...(addr.pinCode ? { pinCode: addr.pinCode } : {}),
+                }
+              : {}),
           }),
         });
         setMapLink(url);
-        notify(`Saved exact map pin (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+        notify(
+          addr?.city
+            ? `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)}) & updated location to ${addr.city}`
+            : `Saved exact map pin (${lat.toFixed(5)}, ${lng.toFixed(5)})`
+        );
         load();
       }
     };
@@ -166,18 +182,30 @@ export function ClientDetailPage() {
     const { resolvedUrl, coords } = await resolveMapInput(raw);
     const nextDistance =
       coords && officeCoords ? Number(haversineKm(officeCoords, coords).toFixed(1)) : undefined;
+    const addr = coords ? await reverseGeocode(coords.lat, coords.lng) : null;
     await apiRequest(`/clients/${client.id}`, {
       method: 'PUT',
       body: JSON.stringify({
         googleMapsUrl: resolvedUrl,
         ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
         ...(nextDistance !== undefined ? { distanceKm: nextDistance } : {}),
+        ...(addr
+          ? {
+              ...(addr.fullAddress ? { fullAddress: addr.fullAddress } : {}),
+              ...(addr.area ? { area: addr.area } : {}),
+              ...(addr.city ? { city: addr.city } : {}),
+              ...(addr.district ? { district: addr.district } : {}),
+              ...(addr.state ? { state: addr.state } : {}),
+              ...(addr.country ? { country: addr.country } : {}),
+              ...(addr.pinCode ? { pinCode: addr.pinCode } : {}),
+            }
+          : {}),
       }),
     });
     setMapLink(resolvedUrl);
     notify(
       coords
-        ? `Pinned exact coordinates (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)})`
+        ? `Pinned (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)})${addr?.city ? ` • ${addr.city}` : ''}`
         : 'Google Maps link updated'
     );
     load();

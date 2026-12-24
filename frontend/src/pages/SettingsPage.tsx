@@ -3,6 +3,7 @@ import { Save, Database, RotateCcw, Shield, Upload, MapPin, Download, AlertTrian
 import { apiRequest, downloadFile } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { parseMapCoords, parseCoordsPair, resolveMapInput } from '../utils/mapCoords';
+import { reverseGeocode } from '../utils/geocode';
 import { StatusBadge } from '../components/ui/StatusBadge';
 
 export function SettingsPage() {
@@ -19,14 +20,20 @@ export function SettingsPage() {
   const [showGeminiKey, setShowGeminiKey] = useState(false);
 
   useEffect(() => {
-    const onMsg = (ev: MessageEvent) => {
+    const onMsg = async (ev: MessageEvent) => {
       if (ev.data?.type === 'OL_COMPANY_PIN') {
-        const { lat, lng } = ev.data;
+        const lat = Number(ev.data.lat);
+        const lng = Number(ev.data.lng);
+        const addr = await reverseGeocode(lat, lng);
         setForm((prev: any) => ({
           ...prev,
-          latitude: Number(lat),
-          longitude: Number(lng),
+          latitude: lat,
+          longitude: lng,
           googleMapsUrl: `https://maps.google.com/?q=${lat},${lng}`,
+          ...(addr?.fullAddress ? { address: addr.fullAddress } : {}),
+          ...(addr?.city ? { city: addr.city } : {}),
+          ...(addr?.state ? { state: addr.state } : {}),
+          ...(addr?.country ? { country: addr.country } : {}),
         }));
       }
     };
@@ -54,6 +61,7 @@ export function SettingsPage() {
     let finalMapsUrl = (form.googleMapsUrl || '').trim();
     let latVal = form.latitude !== undefined && form.latitude !== null ? Number(form.latitude) : null;
     let lngVal = form.longitude !== undefined && form.longitude !== null ? Number(form.longitude) : null;
+    let updatedAddressFields: Record<string, string> = {};
 
     if (finalMapsUrl) {
       const resolved = await resolveMapInput(finalMapsUrl);
@@ -61,6 +69,13 @@ export function SettingsPage() {
       if (resolved.coords) {
         latVal = resolved.coords.lat;
         lngVal = resolved.coords.lng;
+        const addr = await reverseGeocode(latVal, lngVal);
+        if (addr) {
+          if (addr.fullAddress) updatedAddressFields.address = addr.fullAddress;
+          if (addr.city) updatedAddressFields.city = addr.city;
+          if (addr.state) updatedAddressFields.state = addr.state;
+          if (addr.country) updatedAddressFields.country = addr.country;
+        }
       }
     }
 
@@ -68,6 +83,7 @@ export function SettingsPage() {
       method: 'PUT',
       body: JSON.stringify({
         ...form,
+        ...updatedAddressFields,
         googleMapsUrl: finalMapsUrl || null,
         defaultGstRate: Number(form.defaultGstRate),
         financialYearStartMonth: Number(form.financialYearStartMonth),
@@ -276,16 +292,21 @@ export function SettingsPage() {
                 type="button"
                 onClick={() => {
                   navigator.geolocation?.getCurrentPosition(
-                    (pos) => {
+                    async (pos) => {
                       const lat = pos.coords.latitude;
                       const lng = pos.coords.longitude;
+                      const addr = await reverseGeocode(lat, lng);
                       setForm((prev: any) => ({
                         ...prev,
                         latitude: lat,
                         longitude: lng,
                         googleMapsUrl: `https://maps.google.com/?q=${lat},${lng}`,
+                        ...(addr?.fullAddress ? { address: addr.fullAddress } : {}),
+                        ...(addr?.city ? { city: addr.city } : {}),
+                        ...(addr?.state ? { state: addr.state } : {}),
+                        ...(addr?.country ? { country: addr.country } : {}),
                       }));
-                      notify('Pinned current GPS location');
+                      notify('Pinned current GPS location & synced address');
                     },
                     () => notify('Unable to read GPS location in browser', 'error')
                   );

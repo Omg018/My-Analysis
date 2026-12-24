@@ -166,6 +166,8 @@ export function PurchaseOrdersPage() {
                     { label: 'GST', value: formatMoney(r.gstAmount) },
                     { label: 'Total PO Value', value: formatMoney(r.totalAmount), bold: true },
                   ],
+                  payableAmount: Number(r.totalAmount) || 0,
+                  notes: r.notes,
                 })
               }
               className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-navy-800"

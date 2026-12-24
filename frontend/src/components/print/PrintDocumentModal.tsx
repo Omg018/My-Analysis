@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import QRCode from 'qrcode';
 import { Printer, Download, X, MessageCircle, Mail, FileText } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { fileUrl } from '../../api/client';
@@ -22,6 +23,8 @@ export interface PrintDocumentPayload {
   columns: { header: string; align?: 'left' | 'right' }[];
   rows: (string | number)[][];
   totals?: { label: string; value: string; bold?: boolean }[];
+  payableAmount?: number;
+  showPaymentQr?: boolean;
   notes?: string | null;
   terms?: string | null;
   pdfDownloadUrl?: string;
@@ -33,9 +36,43 @@ interface PrintDocumentModalProps {
 }
 
 export function PrintDocumentModal({ doc, onClose }: PrintDocumentModalProps) {
-  const { settings } = useApp();
+  const { settings, formatMoney } = useApp();
   const [bwMode, setBwMode] = useState(false);
   const [compactMode, setCompactMode] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+
+  const upiId = (settings?.upiId || '').trim();
+  const companyNameForQr = settings?.companyName || 'Omniverse Logix';
+  const showQr =
+    Boolean(upiId) &&
+    Boolean(doc) &&
+    (doc?.showPaymentQr ?? /quotation|invoice|proforma|purchase order|statement|ledger/i.test(doc?.docTitle || ''));
+
+  useEffect(() => {
+    if (!doc || !showQr || !upiId) {
+      setQrDataUrl('');
+      return;
+    }
+    const amt = Number(doc.payableAmount || 0);
+    const upiParams = new URLSearchParams({
+      pa: upiId,
+      pn: companyNameForQr,
+      cu: 'INR',
+      tn: `${doc.docTitle} ${doc.docNumber}`.slice(0, 50),
+    });
+    if (amt > 0) {
+      upiParams.set('am', amt.toFixed(2));
+    }
+    const upiUri = `upi://pay?${upiParams.toString()}`;
+    QRCode.toDataURL(upiUri, {
+      width: 140,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(''));
+  }, [doc?.docNumber, doc?.docTitle, doc?.payableAmount, showQr, upiId, companyNameForQr]);
 
   // Lock the app behind the preview and flag <html> so print CSS can hide it.
   useEffect(() => {
@@ -241,15 +278,15 @@ export function PrintDocumentModal({ doc, onClose }: PrintDocumentModalProps) {
               )}
             </div>
 
-            {settings?.bankName && (
+            {(settings?.bankName || settings?.upiId) && (
               <div className="shrink-0 border-l border-slate-300 pl-4 text-right text-[10px] text-slate-600">
                 <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
                   Bank &amp; Payment Details
                 </p>
-                <p className="mt-1 font-semibold text-slate-800">{settings.bankName}</p>
-                <p>A/C: {settings.bankAccountNumber}</p>
-                <p>IFSC: {settings.bankIfsc}</p>
-                {settings.upiId && <p className="font-semibold text-slate-800">UPI: {settings.upiId}</p>}
+                {settings?.bankName && <p className="mt-1 font-semibold text-slate-800">{settings.bankName}</p>}
+                {settings?.bankAccountNumber && <p>A/C: {settings.bankAccountNumber}</p>}
+                {settings?.bankIfsc && <p>IFSC: {settings.bankIfsc}</p>}
+                {settings?.upiId && <p className="font-semibold text-slate-800">UPI: {settings.upiId}</p>}
               </div>
             )}
           </section>
@@ -318,27 +355,50 @@ export function PrintDocumentModal({ doc, onClose }: PrintDocumentModalProps) {
           </section>
         )}
 
-        {/* Notes & terms */}
-        {(doc.notes || doc.terms) && (
-          <section className="print-block mb-4 grid grid-cols-2 gap-6 border-t border-slate-300 pt-3 text-[9.5px] leading-relaxed text-slate-600">
-            <div>
-              {doc.notes && (
-                <>
-                  <p className="mb-1 font-bold uppercase tracking-[0.12em] text-slate-800">Notes</p>
-                  <p className="whitespace-pre-line">{doc.notes}</p>
-                </>
+        {/* Terms & Conditions + Notes (Left) + Scannable UPI Payment QR Barcode (Right) */}
+        {(() => {
+          const isCommercial = /quotation|invoice|proforma|purchase order/i.test(doc.docTitle);
+          const effectiveTerms = doc.terms || (isCommercial ? settings?.defaultTermsConditions : undefined);
+          if (!doc.notes && !effectiveTerms && !qrDataUrl) return null;
+          return (
+            <section className="print-block mb-4 flex flex-wrap items-start justify-between gap-6 border-t border-slate-300 pt-3 text-[9.5px] leading-relaxed text-slate-600">
+              <div className="min-w-[65mm] flex-1 space-y-2.5">
+                {effectiveTerms && (
+                  <div>
+                    <p className="mb-1 font-bold uppercase tracking-[0.12em] text-slate-800">Terms &amp; Conditions</p>
+                    <p className="whitespace-pre-line">{effectiveTerms}</p>
+                  </div>
+                )}
+                {doc.notes && (
+                  <div>
+                    <p className="mb-1 font-bold uppercase tracking-[0.12em] text-slate-800">Notes</p>
+                    <p className="whitespace-pre-line">{doc.notes}</p>
+                  </div>
+                )}
+              </div>
+
+              {qrDataUrl && upiId && (
+                <div className="shrink-0 flex items-center gap-3 rounded border border-slate-300 bg-slate-50 p-2.5 text-left">
+                  <img
+                    src={qrDataUrl}
+                    alt="UPI Payment QR Barcode"
+                    className="h-[23mm] w-[23mm] shrink-0 border border-slate-200 bg-white p-0.5"
+                  />
+                  <div className="space-y-0.5 text-[9px]">
+                    <p className="font-bold uppercase tracking-[0.1em] text-navy-900">Scan to Pay (UPI)</p>
+                    <p className="font-semibold text-slate-800">{upiId}</p>
+                    {Number(doc.payableAmount || 0) > 0 && (
+                      <p className="font-bold text-slate-900">
+                        Amount: {formatMoney(doc.payableAmount)}
+                      </p>
+                    )}
+                    <p className="text-[8px] text-slate-500">GPay • PhonePe • Paytm • BHIM</p>
+                  </div>
+                </div>
               )}
-            </div>
-            <div>
-              {doc.terms && (
-                <>
-                  <p className="mb-1 font-bold uppercase tracking-[0.12em] text-slate-800">Terms &amp; Conditions</p>
-                  <p className="whitespace-pre-line">{doc.terms}</p>
-                </>
-              )}
-            </div>
-          </section>
-        )}
+            </section>
+          );
+        })()}
 
         {/* Signature & document footer */}
         <footer className="print-block mt-6 flex items-end justify-between gap-6 border-t border-slate-300 pt-3 text-[9.5px]">

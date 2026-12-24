@@ -8,6 +8,7 @@ import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { resolveMapInput, parseCoordsPair, haversineKm } from '../utils/mapCoords';
+import { reverseGeocode } from '../utils/geocode';
 
 export interface ClientRow {
   id: string;
@@ -155,6 +156,41 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
     setModalOpen(true);
   };
 
+  const syncAddressFromMap = async (rawInput?: string) => {
+    const rawUrl = (rawInput ?? form.googleMapsUrl ?? '').trim();
+    let coords =
+      rawUrl
+        ? (await resolveMapInput(rawUrl)).coords
+        : form.latitude !== '' && form.longitude !== ''
+        ? { lat: Number(form.latitude), lng: Number(form.longitude) }
+        : null;
+    if (!coords) {
+      notify('Enter a Google Maps link or Latitude/Longitude first', 'info');
+      return;
+    }
+    const addr = await reverseGeocode(coords.lat, coords.lng);
+    const officeCoords =
+      settings?.latitude != null && settings?.longitude != null
+        ? { lat: Number(settings.latitude), lng: Number(settings.longitude) }
+        : parseCoordsPair(settings?.googleMapsUrl || '');
+    const dist = officeCoords ? Number(haversineKm(officeCoords, coords).toFixed(1)) : form.distanceKm;
+
+    setForm((prev: any) => ({
+      ...prev,
+      latitude: String(coords!.lat),
+      longitude: String(coords!.lng),
+      distanceKm: dist,
+      ...(addr?.fullAddress ? { fullAddress: addr.fullAddress } : {}),
+      ...(addr?.area ? { area: addr.area } : {}),
+      ...(addr?.city ? { city: addr.city } : {}),
+      ...(addr?.district ? { district: addr.district } : {}),
+      ...(addr?.state ? { state: addr.state } : {}),
+      ...(addr?.country ? { country: addr.country } : {}),
+      ...(addr?.pinCode ? { pinCode: addr.pinCode } : {}),
+    }));
+    notify(addr?.city ? `Location updated from map (${addr.city}, ${addr.state})` : 'Coordinates updated from map');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     let finalMapUrl = (form.googleMapsUrl || '').trim();
@@ -174,6 +210,16 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
             : parseCoordsPair(settings?.googleMapsUrl || '');
         if (officeCoords && distKm === 0) {
           distKm = Number(haversineKm(officeCoords, resolved.coords).toFixed(1));
+        }
+        const addr = await reverseGeocode(resolved.coords.lat, resolved.coords.lng);
+        if (addr) {
+          if (!form.city && addr.city) form.city = addr.city;
+          if (!form.fullAddress && addr.fullAddress) form.fullAddress = addr.fullAddress;
+          if (!form.area && addr.area) form.area = addr.area;
+          if (!form.district && addr.district) form.district = addr.district;
+          if ((!form.state || form.state === 'Karnataka') && addr.state) form.state = addr.state;
+          if (!form.pinCode && addr.pinCode) form.pinCode = addr.pinCode;
+          if (addr.country) form.country = addr.country;
         }
       }
     }
@@ -410,7 +456,16 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
           </div>
 
           <div className="border-t border-slate-200 dark:border-navy-700 pt-4">
-            <p className="font-semibold text-sm mb-3">Location & Distance</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <p className="font-semibold text-sm">Location & Distance</p>
+              <button
+                type="button"
+                onClick={() => syncAddressFromMap()}
+                className="px-2.5 py-1 rounded-lg border border-brand-500/40 bg-brand-50 dark:bg-navy-800 text-brand-600 font-semibold hover:bg-brand-100"
+              >
+                Update Address from Map Pin
+              </button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="md:col-span-2">
                 <Input label="Full Address" value={form.fullAddress} onChange={(v) => setForm({ ...form, fullAddress: v })} />

@@ -163,8 +163,9 @@ export function QuotationsPage() {
             ]),
         { label: 'Grand Total', value: formatMoney(q.totalAmount, q.currency), bold: true },
       ],
+      payableAmount: Number(q.totalAmount) || 0,
       notes: q.notes,
-      terms: q.termsAndConditions,
+      terms: q.termsAndConditions || settings?.defaultTermsConditions,
       pdfDownloadUrl: `/system/pdf/quotation/${q.id}`,
     });
   };

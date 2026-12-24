@@ -148,6 +148,11 @@ export function InvoicesPage() {
         { label: 'Paid', value: formatMoney(inv.paidAmount, inv.currency) },
         { label: 'Balance Due', value: formatMoney(inv.balanceAmount, inv.currency), bold: true },
       ],
+      payableAmount:
+        Number(inv.balanceAmount) > 0
+          ? Number(inv.balanceAmount)
+          : Number(inv.totalAmount) || 0,
+      notes: inv.notes,
       terms: settings?.defaultTermsConditions,
       pdfDownloadUrl: `/system/pdf/invoice/${inv.id}`,
     });
