@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Phone, Mail, MapPin, CheckCircle2, Printer, Upload } from 'lucide-react';
 import { apiRequest, fileUrl } from '../api/client';
 import { useApp } from '../context/AppContext';
-import { parseMapCoords, parseCoordsPair, haversineKm, LatLng } from '../utils/mapCoords';
+import { parseMapCoords, parseCoordsPair, haversineKm, resolveMapInput, LatLng } from '../utils/mapCoords';
 import { geocodeAddress } from '../utils/geocode';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { PrintDocumentModal, PrintDocumentPayload } from '../components/print/PrintDocumentModal';
@@ -15,6 +15,7 @@ export function ClientDetailPage() {
   const [tab, setTab] = useState<'overview' | 'interactions' | 'software' | 'financials' | 'docs'>('overview');
   const [printDoc, setPrintDoc] = useState<PrintDocumentPayload | null>(null);
   const [mapLink, setMapLink] = useState('');
+  const [showPinPicker, setShowPinPicker] = useState(false);
   const [geocodedClient, setGeocodedClient] = useState<LatLng | null>(null);
   const [geocodedOffice, setGeocodedOffice] = useState<LatLng | null>(null);
 
@@ -47,17 +48,21 @@ export function ClientDetailPage() {
       .filter(Boolean)
       .join(', ');
     const hasClientCoords =
-      (client.latitude != null && client.longitude != null) || parseCoordsPair(client.googleMapsUrl || '');
+      Boolean(parseCoordsPair(client.googleMapsUrl || '')) ||
+      (client.latitude != null && client.longitude != null);
     if (!hasClientCoords && clientQuery) {
       geocodeAddress(clientQuery).then((c) => !cancelled && setGeocodedClient(c));
     } else {
       setGeocodedClient(null);
     }
 
+    const officeStored = (settings?.googleMapsUrl || '').trim();
+    const officeAddressOnly = [settings?.address, settings?.city, settings?.state, settings?.country].filter(Boolean).join(', ');
     const officeQuery =
-      (settings?.googleMapsUrl || '').trim() ||
-      [settings?.address, settings?.city, settings?.state, settings?.country].filter(Boolean).join(', ');
-    const hasOfficeCoords = parseCoordsPair(settings?.googleMapsUrl || '');
+      (officeStored && !/^https?:\/\//i.test(officeStored) ? officeStored : '') || officeAddressOnly;
+    const hasOfficeCoords =
+      (settings?.latitude != null && settings?.longitude != null) ||
+      Boolean(parseCoordsPair(officeStored));
     if (!hasOfficeCoords && officeQuery) {
       geocodeAddress(officeQuery).then((c) => !cancelled && setGeocodedOffice(c));
     } else {
@@ -67,16 +72,18 @@ export function ClientDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [client?.id, client?.googleMapsUrl, client?.latitude, client?.longitude, settings?.googleMapsUrl, settings?.address]);
+  }, [client?.id, client?.googleMapsUrl, client?.latitude, client?.longitude, settings?.googleMapsUrl, settings?.latitude, settings?.longitude, settings?.address]);
 
   if (!client) return <div className="py-12 text-center text-sm text-slate-400">Loading client profile...</div>;
 
   const addressQuery = [client.fullAddress, client.area, client.city, client.state, client.country].filter(Boolean).join(', ');
   const storedLocation = (client.googleMapsUrl || '').trim();
+  const urlParsedCoords = parseMapCoords(storedLocation);
   const savedCoords =
-    client.latitude != null && client.longitude != null
+    urlParsedCoords ||
+    (client.latitude != null && client.longitude != null
       ? `${client.latitude},${client.longitude}`
-      : parseMapCoords(storedLocation);
+      : null);
   const placeQuery = storedLocation && !/^https?:\/\//i.test(storedLocation) ? storedLocation : addressQuery;
   const mapQuery = savedCoords || placeQuery;
   const mapsUrl = /^https?:\/\//i.test(storedLocation)
@@ -84,13 +91,20 @@ export function ClientDetailPage() {
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
   const mapEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&t=&z=16&ie=UTF8&iwloc=&output=embed`;
 
-  const officeQuery =
-    (settings?.googleMapsUrl || '').trim() ||
-    [settings?.address, settings?.city, settings?.state, settings?.country].filter(Boolean).join(', ');
-  const officeExactCoords = parseCoordsPair(settings?.googleMapsUrl || '');
+  const officeStored = (settings?.googleMapsUrl || '').trim();
+  const officeAddressOnly = [settings?.address, settings?.city, settings?.state, settings?.country].filter(Boolean).join(', ');
+  const officeExactCoords =
+    parseCoordsPair(officeStored) ||
+    (settings?.latitude != null && settings?.longitude != null
+      ? { lat: Number(settings.latitude), lng: Number(settings.longitude) }
+      : null);
   const clientExactCoords = parseCoordsPair(savedCoords || storedLocation);
   const officeCoords = officeExactCoords || geocodedOffice;
   const clientCoords = clientExactCoords || geocodedClient;
+  const officeQuery =
+    (officeExactCoords ? `${officeExactCoords.lat},${officeExactCoords.lng}` : '') ||
+    (officeStored && !/^https?:\/\//i.test(officeStored) ? officeStored : '') ||
+    officeAddressOnly;
   const distanceIsApprox = Boolean((!officeExactCoords && geocodedOffice) || (!clientExactCoords && geocodedClient));
   const straightLineKm = officeCoords && clientCoords ? haversineKm(officeCoords, clientCoords) : null;
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(officeQuery)}&destination=${encodeURIComponent(mapQuery)}`;
@@ -112,13 +126,61 @@ export function ClientDetailPage() {
   };
 
   const saveMapLink = async () => {
+    const raw = mapLink.trim();
+    if (!raw) {
+      await apiRequest(`/clients/${client.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ googleMapsUrl: null, latitude: null, longitude: null }),
+      });
+      notify('Google Maps link cleared');
+      load();
+      return;
+    }
+    const { resolvedUrl, coords } = await resolveMapInput(raw);
+    const nextDistance =
+      coords && officeCoords ? Number(haversineKm(officeCoords, coords).toFixed(1)) : undefined;
     await apiRequest(`/clients/${client.id}`, {
       method: 'PUT',
-      body: JSON.stringify({ googleMapsUrl: mapLink.trim() || null }),
+      body: JSON.stringify({
+        googleMapsUrl: resolvedUrl,
+        ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
+        ...(nextDistance !== undefined ? { distanceKm: nextDistance } : {}),
+      }),
     });
-    notify('Google Maps link updated');
+    setMapLink(resolvedUrl);
+    notify(
+      coords
+        ? `Pinned exact coordinates (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)})`
+        : 'Google Maps link updated'
+    );
     load();
   };
+
+  useEffect(() => {
+    const onMsg = async (ev: MessageEvent) => {
+      if (ev.data?.type === 'OL_CLIENT_PIN' && id) {
+        const lat = Number(ev.data.lat);
+        const lng = Number(ev.data.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const url = `https://maps.google.com/?q=${lat},${lng}`;
+        const nextDist = officeCoords ? Number(haversineKm(officeCoords, { lat, lng }).toFixed(1)) : undefined;
+        await apiRequest(`/clients/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            googleMapsUrl: url,
+            latitude: lat,
+            longitude: lng,
+            ...(nextDist !== undefined ? { distanceKm: nextDist } : {}),
+          }),
+        });
+        setMapLink(url);
+        notify(`Saved exact map pin (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+        load();
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [id, officeCoords?.lat, officeCoords?.lng]);
 
   const handleAddInteraction = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -253,24 +315,44 @@ export function ClientDetailPage() {
           <div className="lg:col-span-3 bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold flex items-center gap-2"><MapPin className="w-4 h-4 text-brand-600" /> Location Map</h3>
-              <a href={mapsUrl} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold">
-                Open in Google Maps
-              </a>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPinPicker((v) => !v)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-navy-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-navy-800"
+                >
+                  {showPinPicker ? 'Close Pin Picker' : 'Pin Exact Spot on Map'}
+                </button>
+                <a href={mapsUrl} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold">
+                  Open in Google Maps
+                </a>
+              </div>
             </div>
-            <iframe
-              title={`Map of ${client.companyName}`}
-              src={mapEmbedUrl}
-              className="w-full h-64 rounded-lg border border-slate-200 dark:border-navy-700"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
+            {showPinPicker ? (
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-amber-600 font-medium">Click anywhere on the map below to drop & auto-save the exact shop pin:</p>
+                <iframe
+                  title={`Pin picker for ${client.companyName}`}
+                  className="w-full h-72 rounded-lg border border-brand-500"
+                  srcDoc={`<!DOCTYPE html><html><head><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/><script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script><style>html,body,#map{height:100%;margin:0;cursor:crosshair;}</style></head><body><div id="map"></div><script>var lat=${clientCoords?.lat ?? officeCoords?.lat ?? 19.14};var lng=${clientCoords?.lng ?? officeCoords?.lng ?? 74.73};var map=L.map('map').setView([lat,lng],17);L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{maxZoom:21}).addTo(map);var m=L.marker([lat,lng]).addTo(map);map.on('click',function(e){m.setLatLng(e.latlng);window.parent.postMessage({type:'OL_CLIENT_PIN',lat:e.latlng.lat,lng:e.latlng.lng},'*');});</script></body></html>`}
+                />
+              </div>
+            ) : (
+              <iframe
+                title={`Map of ${client.companyName}`}
+                src={mapEmbedUrl}
+                className="w-full h-64 rounded-lg border border-slate-200 dark:border-navy-700"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            )}
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex-1 min-w-64">
                 <label className="block font-medium mb-1">Google Maps Link or Coordinates</label>
                 <input
                   value={mapLink}
                   onChange={(e) => setMapLink(e.target.value)}
-                  placeholder="Paste Google Maps link or coordinates (e.g. 18.5204, 73.8567)"
+                  placeholder="Paste Google Maps link (even maps.app.goo.gl) or coordinates (e.g. 19.1394, 74.7201)"
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950"
                 />
               </div>

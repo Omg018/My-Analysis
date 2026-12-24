@@ -7,6 +7,7 @@ import { DataTable, ColumnDef } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
+import { resolveMapInput, parseCoordsPair, haversineKm } from '../utils/mapCoords';
 
 export interface ClientRow {
   id: string;
@@ -156,11 +157,33 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    let finalMapUrl = (form.googleMapsUrl || '').trim();
+    let latNum = form.latitude === '' || form.latitude === null ? null : Number(form.latitude);
+    let lngNum = form.longitude === '' || form.longitude === null ? null : Number(form.longitude);
+    let distKm = Number(form.distanceKm) || 0;
+
+    if (finalMapUrl) {
+      const resolved = await resolveMapInput(finalMapUrl);
+      finalMapUrl = resolved.resolvedUrl;
+      if (resolved.coords) {
+        latNum = resolved.coords.lat;
+        lngNum = resolved.coords.lng;
+        const officeCoords =
+          settings?.latitude != null && settings?.longitude != null
+            ? { lat: Number(settings.latitude), lng: Number(settings.longitude) }
+            : parseCoordsPair(settings?.googleMapsUrl || '');
+        if (officeCoords && distKm === 0) {
+          distKm = Number(haversineKm(officeCoords, resolved.coords).toFixed(1));
+        }
+      }
+    }
+
     const payload = {
       ...form,
-      latitude: form.latitude === '' || form.latitude === null ? null : Number(form.latitude),
-      longitude: form.longitude === '' || form.longitude === null ? null : Number(form.longitude),
-      distanceKm: Number(form.distanceKm) || 0,
+      googleMapsUrl: finalMapUrl || null,
+      latitude: latNum,
+      longitude: lngNum,
+      distanceKm: distKm,
       travelTimeMinutes: Number(form.travelTimeMinutes) || 0,
       creditLimit: Number(form.creditLimit) || 0,
       creditPeriodDays: Number(form.creditPeriodDays) || 30,

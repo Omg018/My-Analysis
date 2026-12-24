@@ -1,52 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Send, TrendingUp, AlertCircle, Lightbulb } from 'lucide-react';
+import { TrendingUp, AlertCircle, Lightbulb } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
-
-const SUGGESTED_QUESTIONS = [
-  'How much did I earn this month?',
-  'Which software generated the highest profit?',
-  'Which category has the best conversion?',
-  'How much money is pending from customers?',
-  'Which clients should I follow up with?',
-  'How much commission do I owe?',
-  'How much can I spend on marketing?',
-  'Which city should I target next?',
-  'Which projects are losing money?',
-];
+import { GeminiCopilotPanel } from '../components/ai/GeminiCopilotPanel';
 
 export function AnalyticsPage() {
   const { formatMoney } = useApp();
   const [bi, setBi] = useState<any | null>(null);
-  const [question, setQuestion] = useState('');
-  const [chat, setChat] = useState<{ role: 'user' | 'assistant'; text: string }[]>([
-    {
-      role: 'assistant',
-      text: 'Hello! I am the Omniverse Logix Business Intelligence Assistant. Ask me any question about live revenue, conversion rates, pending receivables, commissions, cities, or project profitability.',
-    },
-  ]);
-  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     apiRequest('/analytics/intelligence').then(setBi);
   }, []);
-
-  const askAssistant = async (qText?: string) => {
-    const prompt = (qText ?? question).trim();
-    if (!prompt) return;
-    setChat((c) => [...c, { role: 'user', text: prompt }]);
-    if (!qText) setQuestion('');
-    setAsking(true);
-    try {
-      const res = await apiRequest<{ answer: string }>('/analytics/assistant', {
-        method: 'POST',
-        body: JSON.stringify({ question: prompt }),
-      });
-      setChat((c) => [...c, { role: 'assistant', text: res.answer }]);
-    } finally {
-      setAsking(false);
-    }
-  };
 
   if (!bi) return <div className="py-12 text-center text-sm text-slate-400">Analyzing live database records...</div>;
 
@@ -54,55 +18,12 @@ export function AnalyticsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Conversion Analytics, CLV & AI Business Assistant</h1>
-        <p className="text-xs text-slate-500">All conversion metrics, insights, CLV & AI answers computed directly from live database records.</p>
+        <p className="text-xs text-slate-500">All conversion metrics, insights, CLV & Gemini AI Copilot connected directly to live database records.</p>
       </div>
 
-      {/* Owner's AI Business Intelligence Assistant */}
-      <div className="bg-gradient-to-br from-navy-900 to-navy-800 text-white rounded-2xl p-5 shadow-xl border border-navy-700 space-y-4">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-5 h-5 text-brand-500" />
-          <h2 className="text-base font-bold">Owner's Business Intelligence Assistant</h2>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {SUGGESTED_QUESTIONS.map((q) => (
-            <button
-              key={q}
-              onClick={() => askAssistant(q)}
-              className="text-[11px] px-2.5 py-1 rounded-full bg-navy-700/80 hover:bg-brand-600 transition-colors text-slate-200"
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-
-        <div className="bg-navy-950/60 rounded-xl p-4 max-h-60 overflow-y-auto space-y-2.5 text-xs">
-          {chat.map((m, idx) => (
-            <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-2xl px-3.5 py-2.5 rounded-xl ${m.role === 'user' ? 'bg-brand-600 text-white' : 'bg-navy-800 text-slate-100 border border-navy-700'}`}>
-                {m.text}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            askAssistant();
-          }}
-          className="flex gap-2"
-        >
-          <input
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Ask a question about your business (e.g. How much did I earn this month?)..."
-            className="flex-1 px-4 py-2.5 text-xs rounded-xl bg-navy-950 border border-navy-700 text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-          />
-          <button disabled={asking} type="submit" className="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-xs font-semibold inline-flex items-center gap-1.5">
-            <Send className="w-3.5 h-3.5" /> Ask
-          </button>
-        </form>
+      {/* Owner's Gemini 4 Hydrogen AI Copilot */}
+      <div className="rounded-2xl overflow-hidden border border-navy-700 shadow-xl h-[500px]">
+        <GeminiCopilotPanel />
       </div>
 
       {/* Highlights & Insights */}

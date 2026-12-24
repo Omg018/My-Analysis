@@ -2,7 +2,9 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider } from './context/AppContext';
+import { AiCopilotProvider } from './context/AiCopilotContext';
 import { AppShell } from './layouts/AppShell';
+import { AiCopilotPage } from './pages/AiCopilotPage';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ClientsPage } from './pages/ClientsPage';
@@ -43,9 +45,11 @@ export default function App() {
   return (
     <AuthProvider>
       <AppProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
+        <AiCopilotProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/ai" element={<ProtectedRoute><AiCopilotPage /></ProtectedRoute>} />
             <Route path="/" element={<ProtectedRoute perm="dashboard"><DashboardPage /></ProtectedRoute>} />
             <Route path="/clients" element={<ProtectedRoute perm="clients"><ClientsPage /></ProtectedRoute>} />
             <Route path="/clients/:id" element={<ProtectedRoute perm="clients"><ClientDetailPage /></ProtectedRoute>} />
@@ -65,8 +69,9 @@ export default function App() {
             <Route path="/reports" element={<ProtectedRoute perm="reports"><ReportsPage /></ProtectedRoute>} />
             <Route path="/settings" element={<ProtectedRoute perm="settings"><SettingsPage /></ProtectedRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+            </Routes>
+          </BrowserRouter>
+        </AiCopilotProvider>
       </AppProvider>
     </AuthProvider>
   );

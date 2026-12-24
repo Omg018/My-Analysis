@@ -27,14 +27,18 @@ import {
   Menu,
   X,
   Calendar,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
+import { useAiCopilot } from '../context/AiCopilotContext';
 import { apiRequest } from '../api/client';
 import { ForcePasswordChange } from '../components/security/ForcePasswordChange';
+import { GeminiCopilotPanel } from '../components/ai/GeminiCopilotPanel';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard' },
+  { to: '/ai', label: 'Gemini AI Copilot', icon: Sparkles, perm: '' },
   { to: '/clients', label: 'CRM / Clients', icon: Users, perm: 'clients' },
   { to: '/leads', label: 'Leads & Follow-ups', icon: Target, perm: 'leads' },
   { to: '/products', label: 'Products & Services', icon: Package, perm: 'products' },
@@ -71,7 +75,8 @@ interface NotificationItem {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout, hasPermission } = useAuth();
-  const { darkMode, toggleDarkMode, dateFilter, setDateFilter, settings } = useApp();
+  const { darkMode, toggleDarkMode, dateFilter, setDateFilter, settings, dataVersion } = useApp();
+  const { drawerOpen, setDrawerOpen, busy: aiBusy } = useAiCopilot();
   const navigate = useNavigate();
 
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -101,7 +106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const visibleNav = NAV_ITEMS.filter((item) => hasPermission(item.perm));
+  const visibleNav = NAV_ITEMS.filter((item) => !item.perm || hasPermission(item.perm));
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-navy-950 text-slate-900 dark:text-slate-100">
@@ -349,6 +354,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
+            {/* Global AI Copilot Drawer Toggle */}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(!drawerOpen)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-colors ${
+                drawerOpen
+                  ? 'bg-brand-700 text-white'
+                  : 'bg-navy-900 dark:bg-navy-800 hover:bg-brand-600 text-white border border-navy-700'
+              }`}
+              title="Open Gemini AI Copilot"
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${aiBusy ? 'animate-spin text-amber-300' : 'text-brand-400'}`} />
+              <span className="hidden sm:inline">{aiBusy ? 'AI Working...' : 'AI Copilot'}</span>
+            </button>
+
             {/* Quick Add */}
             <div className="relative">
               <button
@@ -435,8 +455,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 lg:p-6 overflow-y-auto">{children}</main>
+        <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
+          <div key={dataVersion}>{children}</div>
+        </main>
       </div>
+
+      {/* Persistent Slide-over Gemini AI Copilot Drawer */}
+      {drawerOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-black/40 no-print"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] max-w-full shadow-2xl border-l border-navy-700 flex flex-col no-print">
+            <GeminiCopilotPanel onCloseDrawer={() => setDrawerOpen(false)} />
+          </aside>
+        </>
+      )}
+
       <ForcePasswordChange />
     </div>
   );

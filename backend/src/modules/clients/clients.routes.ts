@@ -16,6 +16,7 @@ import { generateNextCode } from '../../utils/numbering';
 import { recordAudit } from '../../utils/audit';
 import { resolveDateRange, toNumber } from '../../utils/money';
 import { ensureSettings } from '../settings/settings.routes';
+import { parseMapCoordsFromText, resolveGoogleMapsUrl } from '../../utils/mapUrl';
 
 const router = Router();
 
@@ -61,6 +62,17 @@ const clientBodySchema = z.object({
   referralPartnerId: z.string().optional().nullable(),
   campaignId: z.string().optional().nullable(),
 });
+
+// Resolve shortened or full Google Maps link to exact coordinates
+router.post(
+  '/resolve-map-url',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const { url } = z.object({ url: z.string().min(1) }).parse(req.body);
+    const result = await resolveGoogleMapsUrl(url);
+    res.json(result);
+  })
+);
 
 // List clients / leads with filtering, sorting & pagination
 router.get(
@@ -269,6 +281,10 @@ router.post(
   asyncHandler(async (req, res) => {
     const data = clientBodySchema.parse(req.body);
     const clientCode = await generateNextCode('client');
+    const derived =
+      (data.latitude == null || data.longitude == null) && data.googleMapsUrl
+        ? parseMapCoordsFromText(data.googleMapsUrl)
+        : null;
 
     // Enforce Rule 2: Only CONVERTED_CUSTOMER sets isLead = false and conversionDate
     const isConverted = data.status === 'CONVERTED_CUSTOMER';
@@ -277,6 +293,8 @@ router.post(
       const client = await tx.client.create({
         data: {
           ...data,
+          latitude: data.latitude ?? derived?.lat ?? null,
+          longitude: data.longitude ?? derived?.lng ?? null,
           email: data.email || null,
           clientCode,
           isLead: isConverted ? false : data.isLead,
@@ -320,6 +338,10 @@ router.put(
     if (!existing) throw new AppError('Client not found', 404);
 
     const data = clientBodySchema.partial().parse(req.body);
+    const derived =
+      data.googleMapsUrl && data.latitude === undefined && data.longitude === undefined
+        ? parseMapCoordsFromText(data.googleMapsUrl)
+        : null;
     const nextStatus = data.status ?? existing.status;
     const becameConverted =
       nextStatus === 'CONVERTED_CUSTOMER' && existing.status !== 'CONVERTED_CUSTOMER';
@@ -329,6 +351,7 @@ router.put(
         where: { id: existing.id },
         data: {
           ...data,
+          ...(derived ? { latitude: derived.lat, longitude: derived.lng } : {}),
           email: data.email === '' ? null : data.email,
           isLead: nextStatus === 'CONVERTED_CUSTOMER' ? false : data.isLead ?? existing.isLead,
           conversionDate: becameConverted

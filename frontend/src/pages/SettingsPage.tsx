@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Save, Database, RotateCcw, Shield, Upload, MapPin, Download, AlertTriangle } from 'lucide-react';
+import { Save, Database, RotateCcw, Shield, Upload, MapPin, Download, AlertTriangle, Sparkles, Eye, EyeOff } from 'lucide-react';
 import { apiRequest, downloadFile } from '../api/client';
 import { useApp } from '../context/AppContext';
-import { parseMapCoords } from '../utils/mapCoords';
+import { parseMapCoords, parseCoordsPair, resolveMapInput } from '../utils/mapCoords';
 import { StatusBadge } from '../components/ui/StatusBadge';
 
 export function SettingsPage() {
@@ -16,6 +16,7 @@ export function SettingsPage() {
   const [newUser, setNewUser] = useState({ fullName: '', email: '', password: '', role: 'SALES_EXECUTIVE' });
   const [newCategory, setNewCategory] = useState('');
   const [resetText, setResetText] = useState('');
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
 
   useEffect(() => {
     const onMsg = (ev: MessageEvent) => {
@@ -50,14 +51,28 @@ export function SettingsPage() {
 
   const saveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    let finalMapsUrl = (form.googleMapsUrl || '').trim();
+    let latVal = form.latitude !== undefined && form.latitude !== null ? Number(form.latitude) : null;
+    let lngVal = form.longitude !== undefined && form.longitude !== null ? Number(form.longitude) : null;
+
+    if (finalMapsUrl) {
+      const resolved = await resolveMapInput(finalMapsUrl);
+      finalMapsUrl = resolved.resolvedUrl;
+      if (resolved.coords) {
+        latVal = resolved.coords.lat;
+        lngVal = resolved.coords.lng;
+      }
+    }
+
     await apiRequest('/settings', {
       method: 'PUT',
       body: JSON.stringify({
         ...form,
+        googleMapsUrl: finalMapsUrl || null,
         defaultGstRate: Number(form.defaultGstRate),
         financialYearStartMonth: Number(form.financialYearStartMonth),
-        latitude: form.latitude !== undefined && form.latitude !== null ? Number(form.latitude) : null,
-        longitude: form.longitude !== undefined && form.longitude !== null ? Number(form.longitude) : null,
+        latitude: latVal,
+        longitude: lngVal,
       }),
     });
     await refreshSettings();
@@ -283,7 +298,18 @@ export function SettingsPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <Field label="Latitude" type="number" value={String(form.latitude ?? 12.9716)} onChange={(v) => setForm({ ...form, latitude: Number(v) })} />
               <Field label="Longitude" type="number" value={String(form.longitude ?? 77.5946)} onChange={(v) => setForm({ ...form, longitude: Number(v) })} />
-              <Field label="Google Maps URL" value={form.googleMapsUrl || ''} onChange={(v) => setForm({ ...form, googleMapsUrl: v })} />
+              <Field
+                label="Google Maps URL"
+                value={form.googleMapsUrl || ''}
+                onChange={(v) => {
+                  const parsed = parseCoordsPair(v);
+                  setForm({
+                    ...form,
+                    googleMapsUrl: v,
+                    ...(parsed ? { latitude: parsed.lat, longitude: parsed.lng } : {}),
+                  });
+                }}
+              />
             </div>
             <div className="h-56 w-full rounded-xl overflow-hidden border border-slate-200 dark:border-navy-700">
               <iframe
@@ -291,6 +317,63 @@ export function SettingsPage() {
                 className="w-full h-full border-0"
                 srcDoc={`<!DOCTYPE html><html><head><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/><script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script><style>html,body,#map{height:100%;margin:0;}</style></head><body><div id="map"></div><script>var lat=${Number(form.latitude ?? 12.9716)};var lng=${Number(form.longitude ?? 77.5946)};var map=L.map('map').setView([lat,lng],14);L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{maxZoom:20}).addTo(map);var m=L.marker([lat,lng]).addTo(map);map.on('click',function(e){m.setLatLng(e.latlng);window.parent.postMessage({type:'OL_COMPANY_PIN',lat:e.latlng.lat,lng:e.latlng.lng},'*');});</script></body></html>`}
               />
+            </div>
+          </div>
+
+          {/* Gemini AI Copilot & Permissions */}
+          <div className="pt-4 border-t border-slate-200 dark:border-navy-700 space-y-3">
+            <p className="font-semibold flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-brand-600" /> Gemini AI Copilot & Control Permissions
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Configure the Google Gemini API key (Gemini 4 Hydrogen) and choose which actions the Web AI Copilot is allowed to perform across your software.
+            </p>
+            <div>
+              <label className="block font-medium mb-1">Gemini API Key</label>
+              <div className="flex gap-2">
+                <input
+                  type={showGeminiKey ? 'text' : 'password'}
+                  placeholder="AIza..."
+                  value={form.geminiApiKey || ''}
+                  onChange={(e) => setForm({ ...form, geminiApiKey: e.target.value })}
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGeminiKey((v) => !v)}
+                  className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 hover:bg-slate-50 dark:hover:bg-navy-800"
+                  title={showGeminiKey ? 'Hide key' : 'Show key'}
+                >
+                  {showGeminiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {[
+                { key: 'read', label: 'Read Analytics & Search Records' },
+                { key: 'create', label: 'Create Clients, Quotes, Tasks, Products' },
+                { key: 'edit', label: 'Edit / Update Records, Statuses & Settings' },
+                { key: 'finance', label: 'Financial & Billing Edits (Invoices, Payments, Expenses)' },
+                { key: 'delete', label: 'Delete / Move Records to Trash' },
+              ].map((perm) => {
+                const perms = form.aiPermissions || { read: true, create: true, edit: true, delete: false, finance: true };
+                return (
+                  <label key={perm.key} className="flex items-start gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-navy-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-navy-950/60">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(perms[perm.key])}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          aiPermissions: { ...perms, [perm.key]: e.target.checked },
+                        })
+                      }
+                      className="mt-0.5"
+                    />
+                    <span>{perm.label}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
 

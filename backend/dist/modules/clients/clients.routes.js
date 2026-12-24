@@ -11,6 +11,7 @@ const numbering_1 = require("../../utils/numbering");
 const audit_1 = require("../../utils/audit");
 const money_1 = require("../../utils/money");
 const settings_routes_1 = require("../settings/settings.routes");
+const mapUrl_1 = require("../../utils/mapUrl");
 const router = (0, express_1.Router)();
 const clientBodySchema = zod_1.z.object({
     companyName: zod_1.z.string().min(1, 'Company / shop / customer name is required'),
@@ -54,6 +55,12 @@ const clientBodySchema = zod_1.z.object({
     referralPartnerId: zod_1.z.string().optional().nullable(),
     campaignId: zod_1.z.string().optional().nullable(),
 });
+// Resolve shortened or full Google Maps link to exact coordinates
+router.post('/resolve-map-url', auth_1.authenticate, (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const { url } = zod_1.z.object({ url: zod_1.z.string().min(1) }).parse(req.body);
+    const result = await (0, mapUrl_1.resolveGoogleMapsUrl)(url);
+    res.json(result);
+}));
 // List clients / leads with filtering, sorting & pagination
 router.get('/', auth_1.authenticate, (0, auth_1.requirePermission)('clients'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const { search, isLead, status, category, leadSource, clientSize, city, locationType, marketScope, salespersonId, includeDeleted, preset, from, to, day, month, year, page = '1', limit = '50', sortBy = 'updatedAt', sortOrder = 'desc', } = req.query;
@@ -214,12 +221,17 @@ router.get('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('clients')
 router.post('/', auth_1.authenticate, (0, auth_1.requirePermission)('clients'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const data = clientBodySchema.parse(req.body);
     const clientCode = await (0, numbering_1.generateNextCode)('client');
+    const derived = (data.latitude == null || data.longitude == null) && data.googleMapsUrl
+        ? (0, mapUrl_1.parseMapCoordsFromText)(data.googleMapsUrl)
+        : null;
     // Enforce Rule 2: Only CONVERTED_CUSTOMER sets isLead = false and conversionDate
     const isConverted = data.status === 'CONVERTED_CUSTOMER';
     const created = await prisma_1.prisma.$transaction(async (tx) => {
         const client = await tx.client.create({
             data: {
                 ...data,
+                latitude: data.latitude ?? derived?.lat ?? null,
+                longitude: data.longitude ?? derived?.lng ?? null,
                 email: data.email || null,
                 clientCode,
                 isLead: isConverted ? false : data.isLead,
@@ -253,6 +265,9 @@ router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('clients')
     if (!existing)
         throw new errorHandler_1.AppError('Client not found', 404);
     const data = clientBodySchema.partial().parse(req.body);
+    const derived = data.googleMapsUrl && data.latitude === undefined && data.longitude === undefined
+        ? (0, mapUrl_1.parseMapCoordsFromText)(data.googleMapsUrl)
+        : null;
     const nextStatus = data.status ?? existing.status;
     const becameConverted = nextStatus === 'CONVERTED_CUSTOMER' && existing.status !== 'CONVERTED_CUSTOMER';
     const updated = await prisma_1.prisma.$transaction(async (tx) => {
@@ -260,6 +275,7 @@ router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('clients')
             where: { id: existing.id },
             data: {
                 ...data,
+                ...(derived ? { latitude: derived.lat, longitude: derived.lng } : {}),
                 email: data.email === '' ? null : data.email,
                 isLead: nextStatus === 'CONVERTED_CUSTOMER' ? false : data.isLead ?? existing.isLead,
                 conversionDate: becameConverted

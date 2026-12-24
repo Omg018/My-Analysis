@@ -78,6 +78,8 @@ model BusinessSettings {
   customExpenseCategories String  @default("[]")
   commissionRulesJson    String   @default("{\"requirePaidInvoice\":true,\"allowRecurring\":true,\"preventDuplicates\":true,\"defaultReferralPercent\":10}")
   discountSettingsJson   String   @default("{\"maxDiscountPercentWithoutApproval\":15}")
+  geminiApiKey           String?
+  aiPermissionsJson      String   @default("{\"read\":true,\"create\":true,\"edit\":true,\"delete\":false,\"finance\":true}")
   updatedAt              DateTime @updatedAt
 }
 

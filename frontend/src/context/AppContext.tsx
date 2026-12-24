@@ -31,6 +31,14 @@ export interface BusinessSettingsData {
   supportedCurrencies: string[];
   customClientCategories: string[];
   financialYearStartMonth: number;
+  geminiApiKey?: string | null;
+  aiPermissions?: {
+    read: boolean;
+    create: boolean;
+    edit: boolean;
+    delete: boolean;
+    finance: boolean;
+  };
 }
 
 export interface DateFilterState {
@@ -76,6 +84,8 @@ interface AppContextValue {
   setDateFilter: React.Dispatch<React.SetStateAction<DateFilterState>>;
   formatMoney: (amount: number | string | null | undefined, currency?: string) => string;
   notify: (message: string, type?: 'success' | 'error' | 'info') => void;
+  dataVersion: number;
+  bumpDataVersion: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -92,6 +102,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('ol_theme') === 'dark');
   const [settings, setSettings] = useState<BusinessSettingsData | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [dataVersion, setDataVersion] = useState(0);
+  const bumpDataVersion = () => setDataVersion((v) => v + 1);
   const [dateFilter, setDateFilter] = useState<DateFilterState>({
     preset: 'all',
     from: '',
@@ -154,6 +166,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setDateFilter,
         formatMoney,
         notify,
+        dataVersion,
+        bumpDataVersion,
       }}
     >
       {children}

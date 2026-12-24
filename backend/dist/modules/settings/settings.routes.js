@@ -31,6 +31,8 @@ router.get('/', auth_1.authenticate, (0, errorHandler_1.asyncHandler)(async (_re
         customExpenseCategories: JSON.parse(settings.customExpenseCategories || '[]'),
         commissionRules: JSON.parse(settings.commissionRulesJson || '{}'),
         discountSettings: JSON.parse(settings.discountSettingsJson || '{}'),
+        aiPermissions: JSON.parse(settings.aiPermissionsJson ||
+            '{"read":true,"create":true,"edit":true,"delete":false,"finance":true}'),
     });
 }));
 const updateSettingsSchema = zod_1.z.object({
@@ -74,11 +76,24 @@ const updateSettingsSchema = zod_1.z.object({
     customExpenseCategories: zod_1.z.array(zod_1.z.string()).optional(),
     commissionRules: zod_1.z.record(zod_1.z.unknown()).optional(),
     discountSettings: zod_1.z.record(zod_1.z.unknown()).optional(),
+    geminiApiKey: zod_1.z.string().optional().nullable(),
+    aiPermissions: zod_1.z
+        .object({
+        read: zod_1.z.boolean(),
+        create: zod_1.z.boolean(),
+        edit: zod_1.z.boolean(),
+        delete: zod_1.z.boolean(),
+        finance: zod_1.z.boolean(),
+    })
+        .partial()
+        .optional(),
 });
 router.put('/', auth_1.authenticate, (0, auth_1.requirePermission)('settings'), (0, auth_1.requireRoles)('SUPER_ADMIN', 'ADMIN'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    await ensureSettings();
+    const existing = await ensureSettings();
     const parsed = updateSettingsSchema.parse(req.body);
-    const { supportedCurrencies, customClientCategories, customProductCategories, customExpenseCategories, commissionRules, discountSettings, ...rest } = parsed;
+    const { supportedCurrencies, customClientCategories, customProductCategories, customExpenseCategories, commissionRules, discountSettings, aiPermissions, ...rest } = parsed;
+    const existingAiPerms = JSON.parse(existing.aiPermissionsJson ||
+        '{"read":true,"create":true,"edit":true,"delete":false,"finance":true}');
     const updated = await prisma_1.prisma.businessSettings.update({
         where: { id: 'default' },
         data: {
@@ -95,6 +110,9 @@ router.put('/', auth_1.authenticate, (0, auth_1.requirePermission)('settings'), 
             }),
             ...(commissionRules && { commissionRulesJson: JSON.stringify(commissionRules) }),
             ...(discountSettings && { discountSettingsJson: JSON.stringify(discountSettings) }),
+            ...(aiPermissions && {
+                aiPermissionsJson: JSON.stringify({ ...existingAiPerms, ...aiPermissions }),
+            }),
         },
     });
     await (0, audit_1.recordAudit)({
@@ -113,6 +131,8 @@ router.put('/', auth_1.authenticate, (0, auth_1.requirePermission)('settings'), 
         customExpenseCategories: JSON.parse(updated.customExpenseCategories || '[]'),
         commissionRules: JSON.parse(updated.commissionRulesJson || '{}'),
         discountSettings: JSON.parse(updated.discountSettingsJson || '{}'),
+        aiPermissions: JSON.parse(updated.aiPermissionsJson ||
+            '{"read":true,"create":true,"edit":true,"delete":false,"finance":true}'),
     });
 }));
 router.post('/upload/:assetType', auth_1.authenticate, (0, auth_1.requireRoles)('SUPER_ADMIN', 'ADMIN'), upload_1.upload.single('file'), (0, errorHandler_1.asyncHandler)(async (req, res) => {

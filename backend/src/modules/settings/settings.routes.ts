@@ -31,6 +31,10 @@ router.get(
       customExpenseCategories: JSON.parse(settings.customExpenseCategories || '[]'),
       commissionRules: JSON.parse(settings.commissionRulesJson || '{}'),
       discountSettings: JSON.parse(settings.discountSettingsJson || '{}'),
+      aiPermissions: JSON.parse(
+        settings.aiPermissionsJson ||
+          '{"read":true,"create":true,"edit":true,"delete":false,"finance":true}'
+      ),
     });
   })
 );
@@ -76,6 +80,17 @@ const updateSettingsSchema = z.object({
   customExpenseCategories: z.array(z.string()).optional(),
   commissionRules: z.record(z.unknown()).optional(),
   discountSettings: z.record(z.unknown()).optional(),
+  geminiApiKey: z.string().optional().nullable(),
+  aiPermissions: z
+    .object({
+      read: z.boolean(),
+      create: z.boolean(),
+      edit: z.boolean(),
+      delete: z.boolean(),
+      finance: z.boolean(),
+    })
+    .partial()
+    .optional(),
 });
 
 router.put(
@@ -84,7 +99,7 @@ router.put(
   requirePermission('settings'),
   requireRoles('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (req, res) => {
-    await ensureSettings();
+    const existing = await ensureSettings();
     const parsed = updateSettingsSchema.parse(req.body);
     const {
       supportedCurrencies,
@@ -93,8 +108,14 @@ router.put(
       customExpenseCategories,
       commissionRules,
       discountSettings,
+      aiPermissions,
       ...rest
     } = parsed;
+
+    const existingAiPerms = JSON.parse(
+      existing.aiPermissionsJson ||
+        '{"read":true,"create":true,"edit":true,"delete":false,"finance":true}'
+    );
 
     const updated = await prisma.businessSettings.update({
       where: { id: 'default' },
@@ -112,6 +133,9 @@ router.put(
         }),
         ...(commissionRules && { commissionRulesJson: JSON.stringify(commissionRules) }),
         ...(discountSettings && { discountSettingsJson: JSON.stringify(discountSettings) }),
+        ...(aiPermissions && {
+          aiPermissionsJson: JSON.stringify({ ...existingAiPerms, ...aiPermissions }),
+        }),
       },
     });
 
@@ -132,6 +156,10 @@ router.put(
       customExpenseCategories: JSON.parse(updated.customExpenseCategories || '[]'),
       commissionRules: JSON.parse(updated.commissionRulesJson || '{}'),
       discountSettings: JSON.parse(updated.discountSettingsJson || '{}'),
+      aiPermissions: JSON.parse(
+        updated.aiPermissionsJson ||
+          '{"read":true,"create":true,"edit":true,"delete":false,"finance":true}'
+      ),
     });
   })
 );
