@@ -92,6 +92,10 @@ router.patch('/campaigns/:id', auth_1.authenticate, (0, auth_1.requirePermission
     });
     res.json(updated);
 }));
+router.delete('/campaigns/:id', auth_1.authenticate, (0, auth_1.requirePermission)('marketing'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    await prisma_1.prisma.campaign.delete({ where: { id: String(req.params.id) } });
+    res.json({ message: 'Campaign deleted' });
+}));
 // Business Opportunity Tracker
 const opportunitySchema = zod_1.z.object({
     title: zod_1.z.string().min(1),
@@ -128,5 +132,9 @@ router.patch('/opportunities/:id', auth_1.authenticate, (0, auth_1.requirePermis
         data,
     });
     res.json(updated);
+}));
+router.delete('/opportunities/:id', auth_1.authenticate, (0, auth_1.requirePermission)('marketing'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    await prisma_1.prisma.businessOpportunity.delete({ where: { id: String(req.params.id) } });
+    res.json({ message: 'Opportunity deleted' });
 }));
 exports.default = router;

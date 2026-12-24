@@ -146,14 +146,6 @@ router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('employees
     });
     res.json(updated);
 }));
-router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('employees'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const id = String(req.params.id);
-    const deleted = await prisma_1.prisma.employee.update({
-        where: { id },
-        data: { isDeleted: true, deletedAt: new Date(), employmentStatus: 'INACTIVE' },
-    });
-    res.json({ message: 'Employee moved to trash', id: deleted.id });
-}));
 // Payroll Management
 router.get('/payroll/list', auth_1.authenticate, (0, auth_1.requirePermission)('payroll'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const { month, year, status } = req.query;
@@ -294,6 +286,51 @@ router.post('/payroll/:id/pay', auth_1.authenticate, (0, auth_1.requirePermissio
         summary: `Paid salary ${updated.payrollCode} to ${record.employee.fullName}`,
     });
     res.json(updated);
+}));
+router.put('/payroll/:id', auth_1.authenticate, (0, auth_1.requirePermission)('payroll'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma_1.prisma.payrollRecord.findUnique({
+        where: { id },
+        include: { employee: true },
+    });
+    if (!existing)
+        throw new errorHandler_1.AppError('Payroll record not found', 404);
+    const data = payrollSchema.partial().parse(req.body);
+    const workingDays = data.workingDays ?? existing.workingDays;
+    const presentDays = data.presentDays ?? existing.presentDays;
+    const leaveDays = data.leaveDays ?? existing.leaveDays;
+    const rawBase = data.baseSalary !== undefined ? (0, money_1.toDecimal)(data.baseSalary) : (0, money_1.toDecimal)(existing.employee.monthlySalary);
+    const proratedBase = workingDays > 0 && presentDays < workingDays
+        ? (0, money_1.roundMoney)(rawBase.mul(presentDays).div(workingDays))
+        : (0, money_1.roundMoney)(rawBase);
+    const incentives = data.incentives !== undefined ? (0, money_1.toDecimal)(data.incentives) : (0, money_1.toDecimal)(existing.incentives);
+    const bonuses = data.bonuses !== undefined ? (0, money_1.toDecimal)(data.bonuses) : (0, money_1.toDecimal)(existing.bonuses);
+    const commissionAmount = data.commissionAmount !== undefined ? (0, money_1.toDecimal)(data.commissionAmount) : (0, money_1.toDecimal)(existing.commissionAmount);
+    const deductions = data.deductions !== undefined ? (0, money_1.toDecimal)(data.deductions) : (0, money_1.toDecimal)(existing.deductions);
+    const advanceDeduction = data.advanceDeduction !== undefined ? (0, money_1.toDecimal)(data.advanceDeduction) : (0, money_1.toDecimal)(existing.advanceDeduction);
+    const finalPayable = (0, money_1.roundMoney)(proratedBase.plus(incentives).plus(bonuses).plus(commissionAmount).minus(deductions).minus(advanceDeduction));
+    const updated = await prisma_1.prisma.payrollRecord.update({
+        where: { id },
+        data: {
+            workingDays,
+            presentDays,
+            leaveDays,
+            baseSalary: proratedBase,
+            incentives: (0, money_1.roundMoney)(incentives),
+            bonuses: (0, money_1.roundMoney)(bonuses),
+            commissionAmount: (0, money_1.roundMoney)(commissionAmount),
+            deductions: (0, money_1.roundMoney)(deductions),
+            advanceDeduction: (0, money_1.roundMoney)(advanceDeduction),
+            finalPayable: finalPayable.lt(0) ? 0 : finalPayable,
+            ...(data.notes !== undefined ? { notes: data.notes } : {}),
+        },
+        include: { employee: true },
+    });
+    res.json(updated);
+}));
+router.delete('/payroll/:id', auth_1.authenticate, (0, auth_1.requirePermission)('payroll'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    await prisma_1.prisma.payrollRecord.delete({ where: { id: String(req.params.id) } });
+    res.json({ message: 'Payroll record deleted' });
 }));
 router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('employees'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const existing = await prisma_1.prisma.employee.findUnique({ where: { id: String(req.params.id) } });

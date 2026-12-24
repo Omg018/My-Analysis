@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import fs from 'fs';
 import { prisma } from '../../config/prisma';
 import { upload } from '../../config/upload';
 import { authenticate, requirePermission, requireRoles } from '../../middleware/auth';
@@ -144,7 +145,20 @@ router.post(
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded' });
     }
-    const url = `/uploads/${req.file.filename}`;
+    if (!req.file.mimetype.startsWith('image/')) {
+      try { fs.unlinkSync(req.file.path); } catch {}
+      return res.status(400).json({ error: 'Only image files are allowed for logo/signature' });
+    }
+    if (req.file.size > 2 * 1024 * 1024) {
+      try { fs.unlinkSync(req.file.path); } catch {}
+      return res.status(400).json({ error: 'Image must be smaller than 2 MB' });
+    }
+
+    // Store as Base64 Data URI directly in the database so it persists across Render restarts/domains
+    const buf = fs.readFileSync(req.file.path);
+    try { fs.unlinkSync(req.file.path); } catch {}
+    const url = `data:${req.file.mimetype};base64,${buf.toString('base64')}`;
+
     const field = String(req.params.assetType) === 'signature' ? 'signatureUrl' : 'logoUrl';
     await ensureSettings();
     const updated = await prisma.businessSettings.update({
@@ -152,6 +166,21 @@ router.post(
       data: { [field]: url },
     });
     res.json({ url, settings: updated });
+  })
+);
+
+router.delete(
+  '/upload/:assetType',
+  authenticate,
+  requireRoles('SUPER_ADMIN', 'ADMIN'),
+  asyncHandler(async (req, res) => {
+    const field = String(req.params.assetType) === 'signature' ? 'signatureUrl' : 'logoUrl';
+    await ensureSettings();
+    const updated = await prisma.businessSettings.update({
+      where: { id: 'default' },
+      data: { [field]: null },
+    });
+    res.json({ settings: updated });
   })
 );
 

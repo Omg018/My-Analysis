@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Printer, Ban, CreditCard, AlertTriangle, Pencil, Trash2 } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { useApp, buildDateQueryParams } from '../context/AppContext';
 import { DataTable, ColumnDef } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { PrintDocumentModal, PrintDocumentPayload } from '../components/print/PrintDocumentModal';
 
 export function InvoicesPage() {
-  const { formatMoney, notify, settings } = useApp();
+  const { dateFilter, formatMoney, notify, settings } = useApp();
   const [invoices, setInvoices] = useState<any[]>([]);
   const [creditOverview, setCreditOverview] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
@@ -34,12 +35,16 @@ export function InvoicesPage() {
   const [payForm, setPayForm] = useState({ amount: 0, paymentMode: 'UPI', referenceNumber: '' });
 
   const load = () => {
-    apiRequest<any[]>('/invoices').then(setInvoices);
+    const qs = buildDateQueryParams(dateFilter).toString();
+    apiRequest<any[]>(`/invoices${qs ? `?${qs}` : ''}`).then(setInvoices);
     apiRequest<any[]>('/invoices/credit/overview').then(setCreditOverview).catch(() => {});
   };
 
   useEffect(() => {
     load();
+  }, [dateFilter]);
+
+  useEffect(() => {
     apiRequest<{ items: any[] }>('/clients').then((r) => setClients(r.items)).catch(() => {});
     apiRequest<any[]>('/products').then(setProducts).catch(() => {});
   }, []);
@@ -254,52 +259,79 @@ export function InvoicesPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <select value={form.invoiceType} onChange={(e) => setForm({ ...form, invoiceType: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['TAX_INVOICE', 'PROFORMA', 'ADVANCE', 'FINAL', 'CREDIT_NOTE', 'DEBIT_NOTE', 'RECURRING'].map((t) => (
-                <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
-              ))}
-            </select>
-            <select value={form.revenueCategory} onChange={(e) => setForm({ ...form, revenueCategory: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['SOFTWARE_SALES', 'WEBSITE_DEVELOPMENT', 'APPLICATION_DEVELOPMENT', 'CUSTOM_DEVELOPMENT', 'HOSTING_REVENUE', 'MAINTENANCE_REVENUE', 'RENEWAL_REVENUE', 'OTHER_REVENUE'].map((c) => (
-                <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
-              ))}
-            </select>
-            <select required value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              <option value="">Select Client *</option>
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.companyName}</option>)}
-            </select>
-            <input type="date" required value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Invoice Type</label>
+              <select value={form.invoiceType} onChange={(e) => setForm({ ...form, invoiceType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['TAX_INVOICE', 'PROFORMA', 'ADVANCE', 'FINAL', 'CREDIT_NOTE', 'DEBIT_NOTE', 'RECURRING'].map((t) => (
+                  <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Revenue Category</label>
+              <select value={form.revenueCategory} onChange={(e) => setForm({ ...form, revenueCategory: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['SOFTWARE_SALES', 'WEBSITE_DEVELOPMENT', 'APPLICATION_DEVELOPMENT', 'CUSTOM_DEVELOPMENT', 'HOSTING_REVENUE', 'MAINTENANCE_REVENUE', 'RENEWAL_REVENUE', 'OTHER_REVENUE'].map((c) => (
+                  <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
+                ))}
+              </select>
+            </div>
+            <SearchableSelect
+              label="Client"
+              required
+              value={form.clientId}
+              onChange={(val) => setForm({ ...form, clientId: val })}
+              options={clients.map((c) => ({ value: c.id, label: c.companyName, subLabel: `${c.clientCode} • ${c.city || ''}` }))}
+              placeholder="Search & select client..."
+            />
+            <div>
+              <label className="block font-medium mb-1">Due Date *</label>
+              <input type="date" required value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
           </div>
 
           <div className="space-y-2">
             {form.items.map((it, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2">
-                <select
-                  className="col-span-3 px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950"
-                  value={it.productId}
-                  onChange={(e) => {
-                    const p = products.find((pr) => pr.id === e.target.value);
-                    const next = [...form.items];
-                    next[idx] = { ...next[idx], productId: e.target.value, itemName: p?.name || '', unitPrice: p?.basePrice || 0, gstRate: p?.gstRate ?? 18 };
-                    setForm({ ...form, items: next });
-                  }}
-                >
-                  <option value="">Custom Item</option>
-                  {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-                <input required placeholder="Item Name" value={it.itemName} onChange={(e) => {
-                  const next = [...form.items]; next[idx].itemName = e.target.value; setForm({ ...form, items: next });
-                }} className="col-span-4 px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-                <input type="number" min="1" placeholder="Qty" value={it.quantity} onChange={(e) => {
-                  const next = [...form.items]; next[idx].quantity = Number(e.target.value); setForm({ ...form, items: next });
-                }} className="col-span-1 px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-                <input type="number" min="0" placeholder="Price" value={it.unitPrice} onChange={(e) => {
-                  const next = [...form.items]; next[idx].unitPrice = Number(e.target.value); setForm({ ...form, items: next });
-                }} className="col-span-2 px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-                <input type="number" min="0" placeholder="GST%" value={it.gstRate} onChange={(e) => {
-                  const next = [...form.items]; next[idx].gstRate = Number(e.target.value); setForm({ ...form, items: next });
-                }} className="col-span-2 px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+              <div key={idx} className="grid grid-cols-12 gap-2 items-end">
+                <div className="col-span-3">
+                  <SearchableSelect
+                    label="Catalog Product"
+                    value={it.productId}
+                    onChange={(val) => {
+                      const p = products.find((pr) => pr.id === val);
+                      const next = [...form.items];
+                      next[idx] = { ...next[idx], productId: val, itemName: p?.name || '', unitPrice: p?.basePrice || 0, gstRate: p?.gstRate ?? 18 };
+                      setForm({ ...form, items: next });
+                    }}
+                    options={products.map((p) => ({ value: p.id, label: p.name, subLabel: formatMoney(p.basePrice) }))}
+                    emptyOptionLabel="Custom Item"
+                    placeholder="Pick item..."
+                  />
+                </div>
+                <div className="col-span-4">
+                  <label className="block font-medium mb-1">Item Name *</label>
+                  <input required placeholder="Item Name" value={it.itemName} onChange={(e) => {
+                    const next = [...form.items]; next[idx].itemName = e.target.value; setForm({ ...form, items: next });
+                  }} className="w-full px-2 py-2 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+                </div>
+                <div className="col-span-1">
+                  <label className="block font-medium mb-1">Qty</label>
+                  <input type="number" min="1" value={it.quantity} onChange={(e) => {
+                    const next = [...form.items]; next[idx].quantity = Number(e.target.value); setForm({ ...form, items: next });
+                  }} className="w-full px-2 py-2 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+                </div>
+                <div className="col-span-2">
+                  <label className="block font-medium mb-1">Unit Price</label>
+                  <input type="number" min="0" value={it.unitPrice} onChange={(e) => {
+                    const next = [...form.items]; next[idx].unitPrice = Number(e.target.value); setForm({ ...form, items: next });
+                  }} className="w-full px-2 py-2 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+                </div>
+                <div className="col-span-2">
+                  <label className="block font-medium mb-1">GST %</label>
+                  <input type="number" min="0" value={it.gstRate} onChange={(e) => {
+                    const next = [...form.items]; next[idx].gstRate = Number(e.target.value); setForm({ ...form, items: next });
+                  }} className="w-full px-2 py-2 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+                </div>
               </div>
             ))}
           </div>
@@ -315,11 +347,20 @@ export function InvoicesPage() {
       <Modal open={!!payModal} onClose={() => setPayModal(null)} title={`Record Payment for ${payModal?.invoiceNumber || ''}`}>
         <form onSubmit={handleRecordPayment} className="space-y-3 text-xs">
           <p className="text-slate-500">Outstanding Balance: <span className="font-bold text-slate-900 dark:text-white">{formatMoney(payModal?.balanceAmount)}</span></p>
-          <input type="number" step="0.01" required value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-          <select value={payForm.paymentMode} onChange={(e) => setPayForm({ ...payForm, paymentMode: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-            {['UPI', 'CASH', 'BANK_TRANSFER', 'NEFT', 'IMPS', 'CHEQUE', 'CREDIT'].map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
-          </select>
-          <input placeholder="Transaction / UTR / Cheque Ref" value={payForm.referenceNumber} onChange={(e) => setPayForm({ ...payForm, referenceNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          <div>
+            <label className="block font-medium mb-1">Amount *</label>
+            <input type="number" step="0.01" required value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Payment Mode</label>
+            <select value={payForm.paymentMode} onChange={(e) => setPayForm({ ...payForm, paymentMode: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+              {['UPI', 'CASH', 'BANK_TRANSFER', 'NEFT', 'IMPS', 'CHEQUE', 'CREDIT'].map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Transaction / UTR / Cheque Ref</label>
+            <input placeholder="Transaction / UTR / Cheque Ref" value={payForm.referenceNumber} onChange={(e) => setPayForm({ ...payForm, referenceNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPayModal(null)} className="px-4 py-2 rounded-lg border">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold">Save Receipt</button>

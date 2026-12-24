@@ -4,6 +4,7 @@ import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 
 const SOFTWARE_SUBS = [
   'JEWELLERY_ERP', 'HOTEL_POS', 'MEDICAL_BILLING', 'GENERAL_SHOP_BILLING',
@@ -367,33 +368,44 @@ export function ProductsPage() {
       {/* New Product Modal */}
       <Modal open={prodModal} onClose={() => setProdModal(false)} title={editingProductId ? 'Edit Product / Service' : 'Create Product or Digital Service'}>
         <form onSubmit={saveProduct} className="space-y-3 text-xs">
-          <input required placeholder="Product / Service Name *" value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          <div>
+            <label className="block font-medium mb-1">Product / Service Name *</label>
+            <input required placeholder="Product / Service Name *" value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
           <div className="grid grid-cols-2 gap-3">
-            <select value={prodForm.category} onChange={(e) => setProdForm({ ...prodForm, category: e.target.value, subCategory: e.target.value === 'SOFTWARE' ? 'JEWELLERY_ERP' : 'WEBSITE_DEVELOPMENT' })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              <option value="SOFTWARE">Software</option>
-              <option value="DIGITAL_SERVICE">Digital Service</option>
-            </select>
-            <select value={prodForm.subCategory} onChange={(e) => setProdForm({ ...prodForm, subCategory: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {(prodForm.category === 'SOFTWARE' ? SOFTWARE_SUBS : SERVICE_SUBS).map((s) => (
-                <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
-              ))}
-            </select>
+            <div>
+              <label className="block font-medium mb-1">Category</label>
+              <select value={prodForm.category} onChange={(e) => setProdForm({ ...prodForm, category: e.target.value, subCategory: e.target.value === 'SOFTWARE' ? 'JEWELLERY_ERP' : 'WEBSITE_DEVELOPMENT' })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                <option value="SOFTWARE">Software</option>
+                <option value="DIGITAL_SERVICE">Digital Service</option>
+              </select>
+            </div>
+            <SearchableSelect
+              label="Sub-Category"
+              value={prodForm.subCategory}
+              onChange={(val) => setProdForm({ ...prodForm, subCategory: val })}
+              options={(prodForm.category === 'SOFTWARE' ? SOFTWARE_SUBS : SERVICE_SUBS).map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))}
+              placeholder="Search sub-category..."
+            />
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block mb-1">Base Price (₹)</label>
+              <label className="block font-medium mb-1">Base Price (₹)</label>
               <input type="number" value={prodForm.basePrice} onChange={(e) => setProdForm({ ...prodForm, basePrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
             </div>
             <div>
-              <label className="block mb-1">GST %</label>
+              <label className="block font-medium mb-1">GST %</label>
               <input type="number" value={prodForm.gstRate} onChange={(e) => setProdForm({ ...prodForm, gstRate: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
             </div>
             <div>
-              <label className="block mb-1">Version</label>
+              <label className="block font-medium mb-1">Default Version</label>
               <input value={prodForm.defaultVersion} onChange={(e) => setProdForm({ ...prodForm, defaultVersion: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
             </div>
           </div>
-          <textarea placeholder="Description" value={prodForm.description} onChange={(e) => setProdForm({ ...prodForm, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" rows={2} />
+          <div>
+            <label className="block font-medium mb-1">Description</label>
+            <textarea placeholder="Description" value={prodForm.description} onChange={(e) => setProdForm({ ...prodForm, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" rows={2} />
+          </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setProdModal(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingProductId ? 'Save Changes' : 'Create'}</button>
@@ -405,14 +417,29 @@ export function ProductsPage() {
       <Modal open={!!planModal} onClose={() => setPlanModal(null)} title={editingPlanId ? 'Edit Pricing Plan' : 'Add Pricing Plan'}>
         <form onSubmit={savePlan} className="space-y-3 text-xs">
           <div className="grid grid-cols-2 gap-3">
-            <select value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['BASIC', 'STANDARD', 'PRO', 'BUSINESS', 'ENTERPRISE', 'DEMO', 'CUSTOM'].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <input placeholder="Display Name (e.g. Pro Multi-Store)" value={planForm.displayName} onChange={(e) => setPlanForm({ ...planForm, displayName: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input type="number" placeholder="Selling Price" value={planForm.sellingPrice} onChange={(e) => setPlanForm({ ...planForm, sellingPrice: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input type="number" placeholder="Renewal Price" value={planForm.renewalPrice} onChange={(e) => setPlanForm({ ...planForm, renewalPrice: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            <div>
+              <label className="block font-medium mb-1">Plan Tier</label>
+              <select value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['BASIC', 'STANDARD', 'PRO', 'BUSINESS', 'ENTERPRISE', 'DEMO', 'CUSTOM'].map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Display Name</label>
+              <input placeholder="e.g. Pro Multi-Store" value={planForm.displayName} onChange={(e) => setPlanForm({ ...planForm, displayName: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Selling Price (₹)</label>
+              <input type="number" placeholder="Selling Price" value={planForm.sellingPrice} onChange={(e) => setPlanForm({ ...planForm, sellingPrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Renewal Price (₹)</label>
+              <input type="number" placeholder="Renewal Price" value={planForm.renewalPrice} onChange={(e) => setPlanForm({ ...planForm, renewalPrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
           </div>
-          <input placeholder="Comma-separated features" value={planForm.featuresText} onChange={(e) => setPlanForm({ ...planForm, featuresText: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          <div>
+            <label className="block font-medium mb-1">Included Features (comma-separated)</label>
+            <input placeholder="Comma-separated features" value={planForm.featuresText} onChange={(e) => setPlanForm({ ...planForm, featuresText: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPlanModal(null)} className="px-4 py-2 rounded-lg border">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingPlanId ? 'Save Changes' : 'Add Plan'}</button>
@@ -424,29 +451,56 @@ export function ProductsPage() {
       <Modal open={allocModal} onClose={() => setAllocModal(false)} title={editingAllocId ? 'Edit Software Allocation' : 'Allocate Software / Service to Client'}>
         <form onSubmit={saveAllocation} className="space-y-3 text-xs">
           <div className="grid grid-cols-2 gap-3">
-            <select required value={allocForm.clientId} onChange={(e) => setAllocForm({ ...allocForm, clientId: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              <option value="">Select Client *</option>
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.companyName} ({c.clientCode})</option>)}
-            </select>
-            <select required value={allocForm.productId} onChange={(e) => setAllocForm({ ...allocForm, productId: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              <option value="">Select Product *</option>
-              {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <select value={allocForm.planGiven} onChange={(e) => setAllocForm({ ...allocForm, planGiven: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['BASIC', 'STANDARD', 'PRO', 'BUSINESS', 'ENTERPRISE', 'DEMO', 'CUSTOM'].map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-            <select value={allocForm.purchaseType} onChange={(e) => setAllocForm({ ...allocForm, purchaseType: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['PAID', 'DEMO', 'TRIAL'].map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-            <select value={allocForm.licenseType} onChange={(e) => setAllocForm({ ...allocForm, licenseType: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['YEARLY', 'MONTHLY', 'LIFETIME'].map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-            <input type="number" placeholder="Price (₹)" value={allocForm.sellingPrice} onChange={(e) => setAllocForm({ ...allocForm, sellingPrice: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input type="date" value={allocForm.expiryDate} onChange={(e) => setAllocForm({ ...allocForm, expiryDate: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <select value={allocForm.assignedDeveloperId} onChange={(e) => setAllocForm({ ...allocForm, assignedDeveloperId: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              <option value="">Assigned Developer</option>
-              {employees.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}
-            </select>
+            <SearchableSelect
+              label="Client"
+              required
+              value={allocForm.clientId}
+              onChange={(val) => setAllocForm({ ...allocForm, clientId: val })}
+              options={clients.map((c) => ({ value: c.id, label: c.companyName, subLabel: c.clientCode }))}
+              placeholder="Search client..."
+            />
+            <SearchableSelect
+              label="Product / Software"
+              required
+              value={allocForm.productId}
+              onChange={(val) => setAllocForm({ ...allocForm, productId: val })}
+              options={products.map((p) => ({ value: p.id, label: p.name, subLabel: formatMoney(p.basePrice) }))}
+              placeholder="Search product..."
+            />
+            <div>
+              <label className="block font-medium mb-1">Plan Given</label>
+              <select value={allocForm.planGiven} onChange={(e) => setAllocForm({ ...allocForm, planGiven: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['BASIC', 'STANDARD', 'PRO', 'BUSINESS', 'ENTERPRISE', 'DEMO', 'CUSTOM'].map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Purchase Type</label>
+              <select value={allocForm.purchaseType} onChange={(e) => setAllocForm({ ...allocForm, purchaseType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['PAID', 'DEMO', 'TRIAL'].map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">License Type</label>
+              <select value={allocForm.licenseType} onChange={(e) => setAllocForm({ ...allocForm, licenseType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['YEARLY', 'MONTHLY', 'LIFETIME'].map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Selling Price (₹)</label>
+              <input type="number" placeholder="Price (₹)" value={allocForm.sellingPrice} onChange={(e) => setAllocForm({ ...allocForm, sellingPrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Expiry Date</label>
+              <input type="date" value={allocForm.expiryDate} onChange={(e) => setAllocForm({ ...allocForm, expiryDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <SearchableSelect
+              label="Assigned Developer"
+              value={allocForm.assignedDeveloperId}
+              onChange={(val) => setAllocForm({ ...allocForm, assignedDeveloperId: val })}
+              options={employees.map((e) => ({ value: e.id, label: e.fullName, subLabel: e.roleTitle }))}
+              emptyOptionLabel="Unassigned"
+              placeholder="Search developer..."
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setAllocModal(false)} className="px-4 py-2 rounded-lg border">Cancel</button>

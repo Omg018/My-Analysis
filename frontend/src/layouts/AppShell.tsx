@@ -267,9 +267,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Global Date Filter */}
-            <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-xs">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            {/* Global Day / Month / Year / Preset Date Filter */}
+            <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-xs">
+              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <select
                 value={dateFilter.preset}
                 onChange={(e) =>
@@ -286,8 +286,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <option value="month">This Month</option>
                 <option value="quarter">This Quarter</option>
                 <option value="fy">Indian FY (Apr–Mar)</option>
+                <option value="day">Pick Day</option>
+                <option value="specific_month">Pick Month</option>
+                <option value="specific_year">Pick Year</option>
                 <option value="custom">Custom Range</option>
               </select>
+              {dateFilter.preset === 'day' && (
+                <input
+                  type="date"
+                  value={dateFilter.day}
+                  onChange={(e) => setDateFilter((p) => ({ ...p, day: e.target.value }))}
+                  className="bg-transparent border-l border-slate-300 dark:border-navy-700 pl-1.5"
+                />
+              )}
+              {dateFilter.preset === 'specific_month' && (
+                <>
+                  <select
+                    value={dateFilter.month}
+                    onChange={(e) => setDateFilter((p) => ({ ...p, month: e.target.value }))}
+                    className="bg-transparent border-l border-slate-300 dark:border-navy-700 pl-1.5"
+                  >
+                    {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((m, idx) => (
+                      <option key={m} value={String(idx + 1)}>{m}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="2020"
+                    max="2099"
+                    value={dateFilter.year}
+                    onChange={(e) => setDateFilter((p) => ({ ...p, year: e.target.value }))}
+                    className="w-16 bg-transparent border-l border-slate-300 dark:border-navy-700 pl-1.5"
+                  />
+                </>
+              )}
+              {dateFilter.preset === 'specific_year' && (
+                <input
+                  type="number"
+                  min="2020"
+                  max="2099"
+                  value={dateFilter.year}
+                  onChange={(e) => setDateFilter((p) => ({ ...p, year: e.target.value }))}
+                  className="w-16 bg-transparent border-l border-slate-300 dark:border-navy-700 pl-1.5"
+                />
+              )}
               {dateFilter.preset === 'custom' && (
                 <>
                   <input

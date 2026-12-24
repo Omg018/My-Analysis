@@ -34,7 +34,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { buildDateQueryParams, useApp } from '../context/AppContext';
 import { StatusBadge } from '../components/ui/StatusBadge';
 
 interface DashboardData {
@@ -48,6 +48,7 @@ interface DashboardData {
     invoicedRevenue: number;
     totalOutstandingPayments: number;
     totalExpenses: number;
+    remainingCash: number;
     netProfit: number;
     mrr: number;
     totalQuotations: number;
@@ -89,11 +90,7 @@ export function DashboardPage() {
 
   useEffect(() => {
     setLoading(true);
-    const params = new URLSearchParams({ preset: dateFilter.preset });
-    if (dateFilter.preset === 'custom' && dateFilter.from && dateFilter.to) {
-      params.set('from', dateFilter.from);
-      params.set('to', dateFilter.to);
-    }
+    const params = buildDateQueryParams(dateFilter);
     apiRequest<DashboardData>(`/analytics/dashboard?${params.toString()}`)
       .then(setData)
       .finally(() => setLoading(false));
@@ -116,6 +113,7 @@ export function DashboardPage() {
     { label: 'Converted Customers', value: kpis.convertedCustomers, icon: TrendingUp, color: 'text-emerald-600', to: '/analytics' },
     { label: 'Conversion Rate', value: `${kpis.conversionRate}%`, icon: Percent, color: 'text-indigo-600', to: '/analytics' },
     { label: 'Cash Collected', value: formatMoney(kpis.totalRevenue), icon: IndianRupee, color: 'text-emerald-600', to: '/payments' },
+    { label: 'Remaining Cash (Cash − Exp)', value: formatMoney(kpis.remainingCash ?? (kpis.totalRevenue - kpis.totalExpenses)), icon: Wallet, color: (kpis.remainingCash ?? (kpis.totalRevenue - kpis.totalExpenses)) >= 0 ? 'text-emerald-600' : 'text-red-600', to: '/finance' },
     { label: 'Outstanding Payments', value: formatMoney(kpis.totalOutstandingPayments), icon: Clock, color: 'text-amber-600', to: '/invoices' },
     { label: 'Total Expenses', value: formatMoney(kpis.totalExpenses), icon: Receipt, color: 'text-rose-600', to: '/finance' },
     { label: 'Net Profit (Accrual)', value: formatMoney(kpis.netProfit), icon: Wallet, color: kpis.netProfit >= 0 ? 'text-emerald-600' : 'text-red-600', to: '/finance' },

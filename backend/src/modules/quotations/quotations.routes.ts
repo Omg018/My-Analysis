@@ -4,7 +4,7 @@ import { prisma } from '../../config/prisma';
 import { authenticate, requirePermission } from '../../middleware/auth';
 import { AppError, asyncHandler } from '../../middleware/errorHandler';
 import { QUOTATION_STATUSES } from '../../types/enums';
-import { calculateDocumentTotals, toNumber } from '../../utils/money';
+import { calculateDocumentTotals, resolveDateRange, toNumber } from '../../utils/money';
 import { generateNextCode } from '../../utils/numbering';
 import { recordAudit } from '../../utils/audit';
 import { ensureSettings } from '../settings/settings.routes';
@@ -45,12 +45,17 @@ router.get(
   authenticate,
   requirePermission('quotations'),
   asyncHandler(async (req, res) => {
-    const { status, clientId, search } = req.query as Record<string, string | undefined>;
+    const { status, clientId, search, preset, from, to, day, month, year } = req.query as Record<string, string | undefined>;
+    const settings = await ensureSettings();
+    const { startDate, endDate } = resolveDateRange(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const quotes = await prisma.quotation.findMany({
       where: {
         isDeleted: false,
         ...(status ? { status } : {}),
         ...(clientId ? { clientId } : {}),
+        ...(startDate || endDate
+          ? { issueDate: { ...(startDate ? { gte: startDate } : {}), ...(endDate ? { lte: endDate } : {}) } }
+          : {}),
         ...(search
           ? {
               OR: [

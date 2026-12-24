@@ -10,6 +10,7 @@ const enums_1 = require("../../types/enums");
 const numbering_1 = require("../../utils/numbering");
 const audit_1 = require("../../utils/audit");
 const money_1 = require("../../utils/money");
+const settings_routes_1 = require("../settings/settings.routes");
 const router = (0, express_1.Router)();
 const clientBodySchema = zod_1.z.object({
     companyName: zod_1.z.string().min(1, 'Company / shop / customer name is required'),
@@ -55,9 +56,19 @@ const clientBodySchema = zod_1.z.object({
 });
 // List clients / leads with filtering, sorting & pagination
 router.get('/', auth_1.authenticate, (0, auth_1.requirePermission)('clients'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const { search, isLead, status, category, leadSource, clientSize, city, locationType, marketScope, salespersonId, includeDeleted, page = '1', limit = '50', sortBy = 'createdAt', sortOrder = 'desc', } = req.query;
+    const { search, isLead, status, category, leadSource, clientSize, city, locationType, marketScope, salespersonId, includeDeleted, preset, from, to, day, month, year, page = '1', limit = '50', sortBy = 'updatedAt', sortOrder = 'desc', } = req.query;
+    const settings = await (0, settings_routes_1.ensureSettings)();
+    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const where = {
         isDeleted: includeDeleted === 'true' ? undefined : false,
+        ...(startDate || endDate
+            ? {
+                createdAt: {
+                    ...(startDate ? { gte: startDate } : {}),
+                    ...(endDate ? { lte: endDate } : {}),
+                },
+            }
+            : {}),
     };
     // Sales executives only see their assigned leads/clients if not manager/admin
     if (req.user.role === 'SALES_EXECUTIVE' && req.user.employeeId) {
@@ -97,14 +108,14 @@ router.get('/', auth_1.authenticate, (0, auth_1.requirePermission)('clients'), (
     }
     const take = Math.min(Number(limit) || 50, 200);
     const skip = (Math.max(Number(page) || 1, 1) - 1) * take;
-    const allowedSort = ['createdAt', 'companyName', 'city', 'status', 'clientCode'];
-    const orderField = allowedSort.includes(sortBy) ? sortBy : 'createdAt';
+    const allowedSort = ['updatedAt', 'createdAt', 'companyName', 'city', 'status', 'clientCode'];
+    const orderField = allowedSort.includes(sortBy) ? sortBy : 'updatedAt';
     const [items, total] = await Promise.all([
         prisma_1.prisma.client.findMany({
             where,
             skip,
             take,
-            orderBy: { [orderField]: sortOrder === 'asc' ? 'asc' : 'desc' },
+            orderBy: [{ [orderField]: sortOrder === 'asc' ? 'asc' : 'desc' }, { createdAt: 'desc' }],
             include: {
                 assignedSalesperson: { select: { id: true, fullName: true, employeeCode: true } },
                 assignedDeveloper: { select: { id: true, fullName: true, employeeCode: true } },
@@ -440,22 +451,45 @@ router.post('/:id/follow-ups', auth_1.authenticate, (0, auth_1.requirePermission
     res.status(201).json(created);
 }));
 router.patch('/follow-ups/:followUpId', auth_1.authenticate, (0, auth_1.requirePermission)('clients'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const { status, dueDate, priority } = zod_1.z
+    const data = zod_1.z
         .object({
+        title: zod_1.z.string().min(1).optional(),
+        description: zod_1.z.string().optional().nullable(),
+        type: zod_1.z
+            .enum([
+            'FOLLOW_UP',
+            'MEETING',
+            'DEMO',
+            'QUOTATION',
+            'PAYMENT',
+            'LICENSE_EXPIRY',
+            'MAINTENANCE',
+            'BIRTHDAY',
+        ])
+            .optional(),
         status: zod_1.z.enum(['PENDING', 'COMPLETED', 'CANCELLED']).optional(),
         dueDate: zod_1.z.string().optional(),
         priority: zod_1.z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
+        assignedToId: zod_1.z.string().optional().nullable(),
     })
         .parse(req.body);
     const updated = await prisma_1.prisma.followUp.update({
         where: { id: String(req.params.followUpId) },
         data: {
-            ...(status ? { status, completedAt: status === 'COMPLETED' ? new Date() : null } : {}),
-            ...(dueDate ? { dueDate: new Date(dueDate) } : {}),
-            ...(priority ? { priority } : {}),
+            ...(data.title !== undefined ? { title: data.title } : {}),
+            ...(data.description !== undefined ? { description: data.description } : {}),
+            ...(data.type !== undefined ? { type: data.type } : {}),
+            ...(data.status ? { status: data.status, completedAt: data.status === 'COMPLETED' ? new Date() : null } : {}),
+            ...(data.dueDate ? { dueDate: new Date(data.dueDate) } : {}),
+            ...(data.priority ? { priority: data.priority } : {}),
+            ...(data.assignedToId !== undefined ? { assignedToId: data.assignedToId } : {}),
         },
     });
     res.json(updated);
+}));
+router.delete('/follow-ups/:followUpId', auth_1.authenticate, (0, auth_1.requirePermission)('clients'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    await prisma_1.prisma.followUp.delete({ where: { id: String(req.params.followUpId) } });
+    res.json({ message: 'Follow-up deleted' });
 }));
 // Upload client document
 router.post('/:id/documents', auth_1.authenticate, (0, auth_1.requirePermission)('clients'), upload_1.upload.single('file'), (0, errorHandler_1.asyncHandler)(async (req, res) => {

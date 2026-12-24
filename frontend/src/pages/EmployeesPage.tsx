@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { DataTable, ColumnDef } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 
 const EMP_CATEGORIES = [
   'SOFTWARE_DEVELOPER', 'FULL_STACK_DEVELOPER', 'FRONTEND_DEVELOPER', 'BACKEND_DEVELOPER',
@@ -134,21 +135,46 @@ export function EmployeesPage() {
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Employee / Freelancer' : 'Add Employee / Freelancer'}>
         <form onSubmit={handleSave} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <input required placeholder="Full Name *" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input required placeholder="Phone *" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input required type="email" placeholder="Work Email *" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input required placeholder="Role Title *" value={form.roleTitle} onChange={(e) => setForm({ ...form, roleTitle: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {EMP_CATEGORIES.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
-            </select>
-            <select value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['FULL_TIME', 'PART_TIME', 'FREELANCER', 'CONTRACTOR', 'COMMISSION_PARTNER'].map((t) => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
-            </select>
-            <select value={form.paymentStructure} onChange={(e) => setForm({ ...form, paymentStructure: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {PAY_STRUCTURES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
-            </select>
-            <input type="number" placeholder="Monthly Salary (₹)" value={form.monthlySalary} onChange={(e) => setForm({ ...form, monthlySalary: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Full Name *</label>
+              <input required placeholder="Full Name *" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Phone *</label>
+              <input required placeholder="Phone *" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Work Email *</label>
+              <input required type="email" placeholder="Work Email *" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Role Title *</label>
+              <input required placeholder="Role Title *" value={form.roleTitle} onChange={(e) => setForm({ ...form, roleTitle: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <SearchableSelect
+              label="Category"
+              value={form.category}
+              onChange={(val) => setForm({ ...form, category: val })}
+              options={EMP_CATEGORIES.map((c) => ({ value: c, label: c.replace(/_/g, ' ') }))}
+              placeholder="Search role category..."
+            />
+            <div>
+              <label className="block font-medium mb-1">Employment Type</label>
+              <select value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['FULL_TIME', 'PART_TIME', 'FREELANCER', 'CONTRACTOR', 'COMMISSION_PARTNER'].map((t) => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Payment Structure</label>
+              <select value={form.paymentStructure} onChange={(e) => setForm({ ...form, paymentStructure: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {PAY_STRUCTURES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Monthly Salary (₹)</label>
+              <input type="number" placeholder="Monthly Salary (₹)" value={form.monthlySalary} onChange={(e) => setForm({ ...form, monthlySalary: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border">Cancel</button>

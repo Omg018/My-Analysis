@@ -172,6 +172,30 @@ router.patch('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('project
     });
     res.json(updated);
 }));
+router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('projects'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const data = projectSchema.partial().parse(req.body);
+    const managerId = data.projectManagerId !== undefined
+        ? await resolveEmployeeId(data.projectManagerId, req.user.id)
+        : undefined;
+    const updated = await prisma_1.prisma.project.update({
+        where: { id },
+        data: {
+            ...(data.name !== undefined ? { name: data.name } : {}),
+            ...(data.clientId !== undefined ? { clientId: data.clientId } : {}),
+            ...(data.productId !== undefined ? { productId: data.productId } : {}),
+            ...(data.projectValue !== undefined ? { projectValue: data.projectValue } : {}),
+            ...(data.startDate ? { startDate: new Date(data.startDate) } : {}),
+            ...(data.deadline !== undefined ? { deadline: data.deadline ? new Date(data.deadline) : null } : {}),
+            ...(managerId !== undefined ? { projectManagerId: managerId } : {}),
+            ...(data.status !== undefined ? { status: data.status } : {}),
+            ...(data.completionPercentage !== undefined ? { completionPercentage: data.completionPercentage } : {}),
+            ...(data.description !== undefined ? { description: data.description } : {}),
+        },
+        include: { client: true },
+    });
+    res.json(updated);
+}));
 router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('projects'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const id = String(req.params.id);
     const deleted = await prisma_1.prisma.project.update({

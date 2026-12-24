@@ -121,6 +121,16 @@ router.patch(
   })
 );
 
+router.delete(
+  '/campaigns/:id',
+  authenticate,
+  requirePermission('marketing'),
+  asyncHandler(async (req, res) => {
+    await prisma.campaign.delete({ where: { id: String(req.params.id) } });
+    res.json({ message: 'Campaign deleted' });
+  })
+);
+
 // Business Opportunity Tracker
 const opportunitySchema = z.object({
   title: z.string().min(1),
@@ -176,6 +186,16 @@ router.patch(
       data,
     });
     res.json(updated);
+  })
+);
+
+router.delete(
+  '/opportunities/:id',
+  authenticate,
+  requirePermission('marketing'),
+  asyncHandler(async (req, res) => {
+    await prisma.businessOpportunity.delete({ where: { id: String(req.params.id) } });
+    res.json({ message: 'Opportunity deleted' });
   })
 );
 

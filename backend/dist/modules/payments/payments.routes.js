@@ -13,6 +13,7 @@ const enums_1 = require("../../types/enums");
 const money_1 = require("../../utils/money");
 const numbering_1 = require("../../utils/numbering");
 const audit_1 = require("../../utils/audit");
+const settings_routes_1 = require("../settings/settings.routes");
 const router = (0, express_1.Router)();
 const paymentSchema = zod_1.z.object({
     clientId: zod_1.z.string(),
@@ -26,13 +27,18 @@ const paymentSchema = zod_1.z.object({
     isRefund: zod_1.z.boolean().default(false),
 });
 router.get('/', auth_1.authenticate, (0, auth_1.requirePermission)('payments'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const { clientId, invoiceId, paymentMode, search } = req.query;
+    const { clientId, invoiceId, paymentMode, search, preset, from, to, day, month, year } = req.query;
+    const settings = await (0, settings_routes_1.ensureSettings)();
+    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const payments = await prisma_1.prisma.payment.findMany({
         where: {
             isDeleted: false,
             ...(clientId ? { clientId } : {}),
             ...(invoiceId ? { invoiceId } : {}),
             ...(paymentMode ? { paymentMode } : {}),
+            ...(startDate || endDate
+                ? { paymentDate: { ...(startDate ? { gte: startDate } : {}), ...(endDate ? { lte: endDate } : {}) } }
+                : {}),
             ...(search
                 ? {
                     OR: [
@@ -133,6 +139,52 @@ router.post('/', auth_1.authenticate, (0, auth_1.requirePermission)('payments'),
         summary: `Recorded ${data.isRefund ? 'refund' : 'payment'} ${result.receiptNumber} (${data.paymentMode}) ₹${(0, money_1.toNumber)(result.amount)} for ${client.companyName}`,
     });
     res.status(201).json(result);
+}));
+// Edit payment & recalculate linked invoice balance
+router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('payments'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma_1.prisma.payment.findUnique({ where: { id } });
+    if (!existing || existing.isDeleted)
+        throw new errorHandler_1.AppError('Payment not found', 404);
+    const data = paymentSchema.partial().parse(req.body);
+    const updated = await prisma_1.prisma.$transaction(async (tx) => {
+        const nextPayment = await tx.payment.update({
+            where: { id },
+            data: {
+                ...(data.amount !== undefined ? { amount: (0, money_1.roundMoney)(data.amount) } : {}),
+                ...(data.paymentMode ? { paymentMode: data.paymentMode } : {}),
+                ...(data.paymentDate ? { paymentDate: new Date(data.paymentDate) } : {}),
+                ...(data.referenceNumber !== undefined ? { referenceNumber: data.referenceNumber } : {}),
+                ...(data.notes !== undefined ? { notes: data.notes } : {}),
+            },
+            include: { client: true, invoice: true },
+        });
+        if (existing.invoiceId && existing.paymentMode !== 'CREDIT') {
+            const inv = await tx.invoice.findUnique({ where: { id: existing.invoiceId } });
+            if (inv && inv.status !== 'CANCELLED') {
+                const allPayments = await tx.payment.findMany({
+                    where: { invoiceId: inv.id, isDeleted: false, paymentMode: { not: 'CREDIT' } },
+                });
+                let paidSum = (0, money_1.toDecimal)(0);
+                for (const p of allPayments) {
+                    paidSum = p.isRefund ? paidSum.minus((0, money_1.toDecimal)(p.amount)) : paidSum.plus((0, money_1.toDecimal)(p.amount));
+                }
+                const nextPaid = (0, money_1.roundMoney)(decimal_js_1.default.max(paidSum, 0));
+                const nextBalance = (0, money_1.roundMoney)(decimal_js_1.default.max((0, money_1.toDecimal)(inv.totalAmount).minus(nextPaid), 0));
+                const nextStatus = nextBalance.lte(0)
+                    ? 'PAID'
+                    : nextPaid.gt(0)
+                        ? 'PARTIALLY_PAID'
+                        : 'ISSUED';
+                await tx.invoice.update({
+                    where: { id: inv.id },
+                    data: { paidAmount: nextPaid, balanceAmount: nextBalance, status: nextStatus },
+                });
+            }
+        }
+        return nextPayment;
+    });
+    res.json(updated);
 }));
 // Delete payment & recalculate invoice balance automatically
 router.delete('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('payments'), (0, errorHandler_1.asyncHandler)(async (req, res) => {

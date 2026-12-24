@@ -5,9 +5,10 @@ import { upload } from '../../config/upload';
 import { authenticate, requirePermission } from '../../middleware/auth';
 import { AppError, asyncHandler } from '../../middleware/errorHandler';
 import { PO_STATUSES } from '../../types/enums';
-import { roundMoney, toNumber } from '../../utils/money';
+import { resolveDateRange, roundMoney, toNumber } from '../../utils/money';
 import { generateNextCode } from '../../utils/numbering';
 import { recordAudit } from '../../utils/audit';
+import { ensureSettings } from '../settings/settings.routes';
 
 const router = Router();
 
@@ -38,12 +39,17 @@ router.get(
   authenticate,
   requirePermission('purchase_orders'),
   asyncHandler(async (req, res) => {
-    const { status, clientId, search } = req.query as Record<string, string | undefined>;
+    const { status, clientId, search, preset, from, to, day, month, year } = req.query as Record<string, string | undefined>;
+    const settings = await ensureSettings();
+    const { startDate, endDate } = resolveDateRange(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const pos = await prisma.purchaseOrder.findMany({
       where: {
         isDeleted: false,
         ...(status ? { status } : {}),
         ...(clientId ? { clientId } : {}),
+        ...(startDate || endDate
+          ? { poDate: { ...(startDate ? { gte: startDate } : {}), ...(endDate ? { lte: endDate } : {}) } }
+          : {}),
         ...(search
           ? {
               OR: [
@@ -134,6 +140,62 @@ router.post(
     });
 
     res.status(201).json(created);
+  })
+);
+
+router.put(
+  '/:id',
+  authenticate,
+  requirePermission('purchase_orders'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id);
+    const data = poSchema.partial().parse(req.body);
+    let itemUpdates: Record<string, unknown> = {};
+
+    if (data.items && data.items.length > 0) {
+      let poAmount = 0;
+      let gstAmount = 0;
+      const computedItems = data.items.map((it) => {
+        const base = roundMoney(it.quantity * it.unitPrice).toNumber();
+        const gst = roundMoney((base * it.gstRate) / 100).toNumber();
+        poAmount += base;
+        gstAmount += gst;
+        return { ...it, totalAmount: roundMoney(base + gst).toNumber() };
+      });
+      await prisma.purchaseOrderItem.deleteMany({ where: { purchaseOrderId: id } });
+      await prisma.purchaseOrderItem.createMany({
+        data: computedItems.map((it) => ({
+          purchaseOrderId: id,
+          productId: it.productId || null,
+          itemName: it.itemName,
+          description: it.description || null,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          gstRate: it.gstRate,
+          totalAmount: it.totalAmount,
+        })),
+      });
+      itemUpdates = {
+        poAmount: roundMoney(poAmount),
+        gstAmount: roundMoney(gstAmount),
+        totalAmount: roundMoney(poAmount + gstAmount),
+      };
+    }
+
+    const updated = await prisma.purchaseOrder.update({
+      where: { id },
+      data: {
+        ...(data.customerPoNumber ? { customerPoNumber: data.customerPoNumber } : {}),
+        ...(data.poDate ? { poDate: new Date(data.poDate) } : {}),
+        ...(data.poValidityDate !== undefined ? { poValidityDate: data.poValidityDate ? new Date(data.poValidityDate) : null } : {}),
+        ...(data.poReference !== undefined ? { poReference: data.poReference } : {}),
+        ...(data.status ? { status: data.status } : {}),
+        ...(data.notes !== undefined ? { notes: data.notes } : {}),
+        ...itemUpdates,
+      },
+      include: { client: true, items: true },
+    });
+    res.json(updated);
   })
 );
 

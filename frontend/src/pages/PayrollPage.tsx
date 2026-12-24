@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, CheckCircle2, Printer } from 'lucide-react';
+import { Plus, CheckCircle2, Printer, Pencil, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { PrintDocumentModal, PrintDocumentPayload } from '../components/print/PrintDocumentModal';
 
 export function PayrollPage() {
@@ -11,10 +12,11 @@ export function PayrollPage() {
   const [records, setRecords] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintDocumentPayload | null>(null);
 
   const now = new Date();
-  const [form, setForm] = useState({
+  const makeBlankForm = () => ({
     employeeId: '',
     month: now.getMonth() + 1,
     year: now.getFullYear(),
@@ -27,6 +29,7 @@ export function PayrollPage() {
     deductions: 0,
     advanceDeduction: 0,
   });
+  const [form, setForm] = useState(makeBlankForm);
 
   const load = () => apiRequest<any[]>('/employees/payroll/list').then(setRecords);
 
@@ -35,11 +38,35 @@ export function PayrollPage() {
     apiRequest<any[]>('/employees').then(setEmployees).catch(() => {});
   }, []);
 
-  const handleGenerate = async (e: React.FormEvent) => {
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(makeBlankForm());
+    setModalOpen(true);
+  };
+
+  const openEdit = (r: any) => {
+    setEditingId(r.id);
+    setForm({
+      employeeId: r.employeeId,
+      month: r.month,
+      year: r.year,
+      workingDays: r.workingDays,
+      presentDays: r.presentDays,
+      leaveDays: r.leaveDays,
+      incentives: Number(r.incentives) || 0,
+      bonuses: Number(r.bonuses) || 0,
+      commissionAmount: Number(r.commissionAmount) || 0,
+      deductions: Number(r.deductions) || 0,
+      advanceDeduction: Number(r.advanceDeduction) || 0,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/employees/payroll', {
-        method: 'POST',
+      await apiRequest(editingId ? `/employees/payroll/${editingId}` : '/employees/payroll', {
+        method: editingId ? 'PUT' : 'POST',
         body: JSON.stringify({
           ...form,
           month: Number(form.month),
@@ -54,12 +81,19 @@ export function PayrollPage() {
           advanceDeduction: Number(form.advanceDeduction),
         }),
       });
-      notify('Payroll record generated');
+      notify(editingId ? 'Payroll record updated' : 'Payroll record generated');
       setModalOpen(false);
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Payroll error', 'error');
     }
+  };
+
+  const handleDelete = async (r: any) => {
+    if (!confirm(`Delete payroll ${r.payrollCode} for ${r.employee?.fullName}?`)) return;
+    await apiRequest(`/employees/payroll/${r.id}`, { method: 'DELETE' });
+    notify('Payroll record deleted', 'info');
+    load();
   };
 
   const handlePay = async (id: string) => {
@@ -101,7 +135,7 @@ export function PayrollPage() {
           <h1 className="text-2xl font-bold">Payroll & Salary Slips</h1>
           <p className="text-xs text-slate-500">Attendance proration, incentives, commissions, advances & printable salary slips.</p>
         </div>
-        <button onClick={() => setModalOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold">
+        <button onClick={openCreate} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold">
           <Plus className="w-4 h-4" /> Generate Payroll
         </button>
       </div>
@@ -132,8 +166,14 @@ export function PayrollPage() {
                       <CheckCircle2 className="w-3 h-3" /> Pay
                     </button>
                   )}
-                  <button onClick={() => openSalarySlip(r)} className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-navy-800">
+                  <button onClick={() => openEdit(r)} title="Edit Payroll" className="p-1.5 rounded text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30">
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => openSalarySlip(r)} title="Print Salary Slip" className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-navy-800">
                     <Printer className="w-4 h-4 text-brand-600" />
+                  </button>
+                  <button onClick={() => handleDelete(r)} title="Delete Payroll" className="p-1.5 rounded text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30">
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </td>
               </tr>
@@ -142,27 +182,33 @@ export function PayrollPage() {
         </table>
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Generate Monthly Payroll">
-        <form onSubmit={handleGenerate} className="space-y-3 text-xs">
-          <select required value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-            <option value="">Select Employee *</option>
-            {employees.map((e) => <option key={e.id} value={e.id}>{e.fullName} ({formatMoney(e.monthlySalary)})</option>)}
-          </select>
-          <div className="grid grid-cols-4 gap-2">
-            <div><label className="block mb-1">Month</label><input type="number" min="1" max="12" value={form.month} onChange={(e) => setForm({ ...form, month: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
-            <div><label className="block mb-1">Year</label><input type="number" value={form.year} onChange={(e) => setForm({ ...form, year: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
-            <div><label className="block mb-1">Working</label><input type="number" value={form.workingDays} onChange={(e) => setForm({ ...form, workingDays: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
-            <div><label className="block mb-1">Present</label><input type="number" value={form.presentDays} onChange={(e) => setForm({ ...form, presentDays: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Payroll Record' : 'Generate Monthly Payroll'}>
+        <form onSubmit={handleSave} className="space-y-3 text-xs">
+          <SearchableSelect
+            label="Employee"
+            required
+            value={form.employeeId}
+            onChange={(val) => setForm({ ...form, employeeId: val })}
+            options={employees.map((e) => ({ value: e.id, label: e.fullName, subLabel: formatMoney(e.monthlySalary) }))}
+            placeholder="Search employee..."
+          />
+          <div className="grid grid-cols-5 gap-2">
+            <div><label className="block font-medium mb-1">Month</label><input type="number" min="1" max="12" value={form.month} onChange={(e) => setForm({ ...form, month: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+            <div><label className="block font-medium mb-1">Year</label><input type="number" value={form.year} onChange={(e) => setForm({ ...form, year: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+            <div><label className="block font-medium mb-1">Working</label><input type="number" value={form.workingDays} onChange={(e) => setForm({ ...form, workingDays: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+            <div><label className="block font-medium mb-1">Present</label><input type="number" value={form.presentDays} onChange={(e) => setForm({ ...form, presentDays: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+            <div><label className="block font-medium mb-1">Leaves</label><input type="number" value={form.leaveDays} onChange={(e) => setForm({ ...form, leaveDays: Number(e.target.value) })} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div><label className="block mb-1">Incentives (₹)</label><input type="number" value={form.incentives} onChange={(e) => setForm({ ...form, incentives: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
-            <div><label className="block mb-1">Bonuses (₹)</label><input type="number" value={form.bonuses} onChange={(e) => setForm({ ...form, bonuses: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
-            <div><label className="block mb-1">Commission (₹)</label><input type="number" value={form.commissionAmount} onChange={(e) => setForm({ ...form, commissionAmount: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
-            <div><label className="block mb-1">Deductions (₹)</label><input type="number" value={form.deductions} onChange={(e) => setForm({ ...form, deductions: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div><label className="block font-medium mb-1">Incentives (₹)</label><input type="number" value={form.incentives} onChange={(e) => setForm({ ...form, incentives: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+            <div><label className="block font-medium mb-1">Bonuses (₹)</label><input type="number" value={form.bonuses} onChange={(e) => setForm({ ...form, bonuses: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+            <div><label className="block font-medium mb-1">Commission (₹)</label><input type="number" value={form.commissionAmount} onChange={(e) => setForm({ ...form, commissionAmount: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+            <div><label className="block font-medium mb-1">Deductions (₹)</label><input type="number" value={form.deductions} onChange={(e) => setForm({ ...form, deductions: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
+            <div><label className="block font-medium mb-1">Advance Deduction (₹)</label><input type="number" value={form.advanceDeduction} onChange={(e) => setForm({ ...form, advanceDeduction: Number(e.target.value) })} className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" /></div>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Generate</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingId ? 'Save Changes' : 'Generate'}</button>
           </div>
         </form>
       </Modal>

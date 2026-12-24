@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Printer, Trash2, Pencil } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { apiRequest } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { buildDateQueryParams, useApp } from '../context/AppContext';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { PrintDocumentModal, PrintDocumentPayload } from '../components/print/PrintDocumentModal';
 
 const EXPENSE_CATS = [
@@ -31,11 +32,7 @@ export function FinancePage() {
   });
 
   const load = () => {
-    const params = new URLSearchParams({ preset: dateFilter.preset });
-    if (dateFilter.preset === 'custom' && dateFilter.from && dateFilter.to) {
-      params.set('from', dateFilter.from);
-      params.set('to', dateFilter.to);
-    }
+    const params = buildDateQueryParams(dateFilter);
     apiRequest(`/finance/summary?${params.toString()}`).then(setSummary);
     apiRequest<{ items: any[] }>(`/finance/expenses?${params.toString()}`).then((r) => setExpenses(r.items));
   };
@@ -131,11 +128,12 @@ export function FinancePage() {
       </div>
 
       {/* Financial KPI Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-xs">
         {[
           { label: 'Invoiced Revenue (Accrual)', value: formatMoney(kpis.invoicedRevenue) },
           { label: 'Actual Cash Collected', value: formatMoney(kpis.cashCollected) },
           { label: 'Total Expenses', value: formatMoney(kpis.totalExpenses) },
+          { label: 'Remaining Cash (Cash − Exp)', value: formatMoney(kpis.remainingCash ?? (kpis.cashCollected - kpis.totalExpenses)) },
           { label: 'Net Profit (Margin ' + kpis.profitMargin + '%)', value: formatMoney(kpis.netProfit) },
           { label: 'Accounts Receivable', value: formatMoney(kpis.accountsReceivable) },
           { label: 'Accounts Payable', value: formatMoney(kpis.accountsPayable) },
@@ -240,26 +238,48 @@ export function FinancePage() {
         </table>
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Record Business Expense">
+      <Modal open={modalOpen} onClose={() => { setModalOpen(false); setEditingExpenseId(null); }} title={editingExpenseId ? 'Edit Business Expense' : 'Record Business Expense'}>
         <form onSubmit={handleCreateExpense} className="space-y-3 text-xs">
-          <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-            {EXPENSE_CATS.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
-          </select>
-          <input required placeholder="Expense Title *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          <SearchableSelect
+            label="Expense Category"
+            required
+            value={form.category}
+            onChange={(v) => setForm({ ...form, category: v })}
+            options={EXPENSE_CATS.map((c) => ({ value: c, label: c.replace(/_/g, ' ') }))}
+          />
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Expense Title *</label>
+            <input required placeholder="e.g. AWS Cloud Server" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
           <div className="grid grid-cols-3 gap-3">
-            <input type="number" step="0.01" required placeholder="Base Amount *" value={form.amount} onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input type="number" step="0.01" placeholder="GST" value={form.gstAmount} onChange={(e) => setForm({ ...form, gstAmount: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input type="date" value={form.expenseDate} onChange={(e) => setForm({ ...form, expenseDate: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Base Amount (₹) *</label>
+              <input type="number" step="0.01" required value={form.amount} onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">GST Amount (₹)</label>
+              <input type="number" step="0.01" value={form.gstAmount} onChange={(e) => setForm({ ...form, gstAmount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Expense Date</label>
+              <input type="date" value={form.expenseDate} onChange={(e) => setForm({ ...form, expenseDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <input placeholder="Vendor Name" value={form.vendorName} onChange={(e) => setForm({ ...form, vendorName: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <select value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['BANK_TRANSFER', 'UPI', 'CASH', 'NEFT', 'IMPS', 'CHEQUE'].map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
-            </select>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Vendor / Payee Name</label>
+              <input placeholder="Vendor Name" value={form.vendorName} onChange={(e) => setForm({ ...form, vendorName: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Payment Mode</label>
+              <select value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['BANK_TRANSFER', 'UPI', 'CASH', 'NEFT', 'IMPS', 'CHEQUE'].map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
+              </select>
+            </div>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Save Expense</button>
+            <button type="button" onClick={() => { setModalOpen(false); setEditingExpenseId(null); }} className="px-4 py-2 rounded-lg border">Cancel</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingExpenseId ? 'Update Expense' : 'Save Expense'}</button>
           </div>
         </form>
       </Modal>

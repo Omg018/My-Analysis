@@ -189,15 +189,18 @@ export function ClientDetailPage() {
               <CheckCircle2 className="w-4 h-4" /> Confirm Conversion
             </button>
           )}
-          <select
-            value={client.status}
-            onChange={(e) => handleStatusChange(e.target.value)}
-            className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-900"
-          >
-            {['NEW_LEAD', 'CONTACTED', 'INTERESTED', 'MEETING_SCHEDULED', 'DEMO_GIVEN', 'QUOTATION_SENT', 'NEGOTIATION', 'CONVERTED_CUSTOMER', 'NOT_INTERESTED', 'LOST', 'FOLLOW_UP_REQUIRED'].map((s) => (
-              <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
-            ))}
-          </select>
+          <div className="flex flex-col">
+            <label className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">CRM Status</label>
+            <select
+              value={client.status}
+              onChange={(e) => handleStatusChange(e.target.value)}
+              className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-900"
+            >
+              {['NEW_LEAD', 'CONTACTED', 'INTERESTED', 'MEETING_SCHEDULED', 'DEMO_GIVEN', 'QUOTATION_SENT', 'NEGOTIATION', 'CONVERTED_CUSTOMER', 'NOT_INTERESTED', 'LOST', 'FOLLOW_UP_REQUIRED'].map((s) => (
+                <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
+              ))}
+            </select>
+          </div>
           <button onClick={printInfoSheet} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 text-xs font-medium">
             <Printer className="w-3.5 h-3.5" /> Info Sheet
           </button>
@@ -261,13 +264,16 @@ export function ClientDetailPage() {
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"
             />
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                value={mapLink}
-                onChange={(e) => setMapLink(e.target.value)}
-                placeholder="Paste Google Maps link or coordinates (e.g. 18.5204, 73.8567)"
-                className="flex-1 min-w-64 px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950"
-              />
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="flex-1 min-w-64">
+                <label className="block font-medium mb-1">Google Maps Link or Coordinates</label>
+                <input
+                  value={mapLink}
+                  onChange={(e) => setMapLink(e.target.value)}
+                  placeholder="Paste Google Maps link or coordinates (e.g. 18.5204, 73.8567)"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950"
+                />
+              </div>
               <button onClick={saveMapLink} className="px-3 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold">
                 Save Map Link
               </button>
@@ -326,13 +332,22 @@ export function ClientDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
           <form onSubmit={handleAddInteraction} className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl p-5 space-y-3 h-fit">
             <h3 className="text-sm font-semibold">Log Call / Meeting / Note</h3>
-            <select value={interactionForm.type} onChange={(e) => setInteractionForm({ ...interactionForm, type: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['CALL', 'MEETING', 'WHATSAPP', 'EMAIL', 'NOTE', 'SUPPORT'].map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <input required placeholder="Subject *" value={interactionForm.subject} onChange={(e) => setInteractionForm({ ...interactionForm, subject: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <textarea placeholder="Discussion summary..." value={interactionForm.summary} onChange={(e) => setInteractionForm({ ...interactionForm, summary: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" rows={3} />
             <div>
-              <label className="block text-slate-400 mb-1">Next Follow-up Date (Optional)</label>
+              <label className="block font-medium mb-1">Interaction Type</label>
+              <select value={interactionForm.type} onChange={(e) => setInteractionForm({ ...interactionForm, type: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['CALL', 'MEETING', 'WHATSAPP', 'EMAIL', 'NOTE', 'SUPPORT'].map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Subject *</label>
+              <input required placeholder="Subject *" value={interactionForm.subject} onChange={(e) => setInteractionForm({ ...interactionForm, subject: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Discussion Summary</label>
+              <textarea placeholder="Discussion summary..." value={interactionForm.summary} onChange={(e) => setInteractionForm({ ...interactionForm, summary: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" rows={3} />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Next Follow-up Date (Optional)</label>
               <input type="date" value={interactionForm.nextFollowUpDate} onChange={(e) => setInteractionForm({ ...interactionForm, nextFollowUpDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
             </div>
             <button type="submit" className="w-full py-2 rounded-lg bg-brand-600 text-white font-semibold">Save Interaction</button>

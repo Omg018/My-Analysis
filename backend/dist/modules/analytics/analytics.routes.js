@@ -10,9 +10,9 @@ const settings_routes_1 = require("../settings/settings.routes");
 const router = (0, express_1.Router)();
 // Executive Command Center Dashboard (All 15 KPIs, 10 Charts, 10 Widgets)
 router.get('/dashboard', auth_1.authenticate, (0, auth_1.requirePermission)('dashboard'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const { preset = 'all', from, to } = req.query;
+    const { preset = 'all', from, to, day, month, year } = req.query;
     const settings = await (0, settings_routes_1.ensureSettings)();
-    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth);
+    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const inRange = (date) => {
         if (startDate && date < startDate)
             return false;
@@ -139,6 +139,7 @@ router.get('/dashboard', auth_1.authenticate, (0, auth_1.requirePermission)('das
         .reduce((acc, i) => acc.plus((0, money_1.toDecimal)(i.balanceAmount)), (0, money_1.toDecimal)(0));
     const totalExpenses = scopedExpenses.reduce((acc, e) => acc.plus((0, money_1.toDecimal)(e.totalAmount)), (0, money_1.toDecimal)(0));
     const netProfit = (0, money_1.roundMoney)(invoicedRevenue.minus(totalExpenses));
+    const remainingCash = (0, money_1.roundMoney)(cashRevenue.minus(totalExpenses));
     // MRR
     let mrr = (0, money_1.toDecimal)(0);
     for (const a of allocations) {
@@ -328,6 +329,7 @@ router.get('/dashboard', auth_1.authenticate, (0, auth_1.requirePermission)('das
             invoicedRevenue: (0, money_1.roundMoney)(invoicedRevenue).toNumber(),
             totalOutstandingPayments: (0, money_1.roundMoney)(totalOutstandingPayments).toNumber(),
             totalExpenses: (0, money_1.roundMoney)(totalExpenses).toNumber(),
+            remainingCash: remainingCash.toNumber(),
             netProfit: netProfit.toNumber(),
             mrr: (0, money_1.roundMoney)(mrr).toNumber(),
             totalQuotations,

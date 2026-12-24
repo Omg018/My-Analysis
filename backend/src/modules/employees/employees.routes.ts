@@ -177,20 +177,6 @@ router.put(
   })
 );
 
-router.delete(
-  '/:id',
-  authenticate,
-  requirePermission('employees'),
-  asyncHandler(async (req, res) => {
-    const id = String(req.params.id);
-    const deleted = await prisma.employee.update({
-      where: { id },
-      data: { isDeleted: true, deletedAt: new Date(), employmentStatus: 'INACTIVE' },
-    });
-    res.json({ message: 'Employee moved to trash', id: deleted.id });
-  })
-);
-
 // Payroll Management
 router.get(
   '/payroll/list',
@@ -361,6 +347,66 @@ router.post(
     });
 
     res.json(updated);
+  })
+);
+
+router.put(
+  '/payroll/:id',
+  authenticate,
+  requirePermission('payroll'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma.payrollRecord.findUnique({
+      where: { id },
+      include: { employee: true },
+    });
+    if (!existing) throw new AppError('Payroll record not found', 404);
+
+    const data = payrollSchema.partial().parse(req.body);
+    const workingDays = data.workingDays ?? existing.workingDays;
+    const presentDays = data.presentDays ?? existing.presentDays;
+    const leaveDays = data.leaveDays ?? existing.leaveDays;
+    const rawBase = data.baseSalary !== undefined ? toDecimal(data.baseSalary) : toDecimal(existing.employee.monthlySalary);
+    const proratedBase =
+      workingDays > 0 && presentDays < workingDays
+        ? roundMoney(rawBase.mul(presentDays).div(workingDays))
+        : roundMoney(rawBase);
+
+    const incentives = data.incentives !== undefined ? toDecimal(data.incentives) : toDecimal(existing.incentives);
+    const bonuses = data.bonuses !== undefined ? toDecimal(data.bonuses) : toDecimal(existing.bonuses);
+    const commissionAmount = data.commissionAmount !== undefined ? toDecimal(data.commissionAmount) : toDecimal(existing.commissionAmount);
+    const deductions = data.deductions !== undefined ? toDecimal(data.deductions) : toDecimal(existing.deductions);
+    const advanceDeduction = data.advanceDeduction !== undefined ? toDecimal(data.advanceDeduction) : toDecimal(existing.advanceDeduction);
+    const finalPayable = roundMoney(proratedBase.plus(incentives).plus(bonuses).plus(commissionAmount).minus(deductions).minus(advanceDeduction));
+
+    const updated = await prisma.payrollRecord.update({
+      where: { id },
+      data: {
+        workingDays,
+        presentDays,
+        leaveDays,
+        baseSalary: proratedBase,
+        incentives: roundMoney(incentives),
+        bonuses: roundMoney(bonuses),
+        commissionAmount: roundMoney(commissionAmount),
+        deductions: roundMoney(deductions),
+        advanceDeduction: roundMoney(advanceDeduction),
+        finalPayable: finalPayable.lt(0) ? 0 : finalPayable,
+        ...(data.notes !== undefined ? { notes: data.notes } : {}),
+      },
+      include: { employee: true },
+    });
+    res.json(updated);
+  })
+);
+
+router.delete(
+  '/payroll/:id',
+  authenticate,
+  requirePermission('payroll'),
+  asyncHandler(async (req, res) => {
+    await prisma.payrollRecord.delete({ where: { id: String(req.params.id) } });
+    res.json({ message: 'Payroll record deleted' });
   })
 );
 

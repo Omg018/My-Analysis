@@ -4,7 +4,7 @@ import { prisma } from '../../config/prisma';
 import { authenticate, requirePermission } from '../../middleware/auth';
 import { AppError, asyncHandler } from '../../middleware/errorHandler';
 import { INVOICE_TYPES, REVENUE_CATEGORIES } from '../../types/enums';
-import { calculateDocumentTotals, roundMoney, toDecimal, toNumber } from '../../utils/money';
+import { calculateDocumentTotals, resolveDateRange, roundMoney, toDecimal, toNumber } from '../../utils/money';
 import { generateNextCode } from '../../utils/numbering';
 import { recordAudit } from '../../utils/audit';
 import { ensureSettings } from '../settings/settings.routes';
@@ -52,11 +52,13 @@ router.get(
   authenticate,
   requirePermission('invoices'),
   asyncHandler(async (req, res) => {
-    const { status, invoiceType, clientId, search, overdueOnly } = req.query as Record<
+    const { status, invoiceType, clientId, search, overdueOnly, preset, from, to, day, month, year } = req.query as Record<
       string,
       string | undefined
     >;
 
+    const settings = await ensureSettings();
+    const { startDate, endDate } = resolveDateRange(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const now = new Date();
     const invoices = await prisma.invoice.findMany({
       where: {
@@ -64,6 +66,9 @@ router.get(
         ...(status ? { status } : {}),
         ...(invoiceType ? { invoiceType } : {}),
         ...(clientId ? { clientId } : {}),
+        ...(startDate || endDate
+          ? { issueDate: { ...(startDate ? { gte: startDate } : {}), ...(endDate ? { lte: endDate } : {}) } }
+          : {}),
         ...(overdueOnly === 'true'
           ? {
               dueDate: { lt: now },

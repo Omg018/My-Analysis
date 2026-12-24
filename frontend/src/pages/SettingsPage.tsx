@@ -175,16 +175,57 @@ export function SettingsPage() {
             <Field label="PO Prefix" value={form.poPrefix || 'OL-PO'} onChange={(v) => setForm({ ...form, poPrefix: v })} />
           </div>
 
-          {/* Logo & Signature Uploads */}
-          <div className="flex flex-wrap gap-4 pt-4 border-t border-slate-200 dark:border-navy-700">
-            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer">
-              <Upload className="w-4 h-4 text-brand-600" /> Upload Company Logo
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBranding('logo', e.target.files[0])} />
-            </label>
-            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer">
-              <Upload className="w-4 h-4 text-brand-600" /> Upload Signature
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBranding('signature', e.target.files[0])} />
-            </label>
+          {/* Logo & Signature Uploads with Live Previews (Stored persistently in DB) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-slate-200 dark:border-navy-700">
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-navy-700 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {form.logoUrl ? (
+                  <img src={form.logoUrl} alt="Company Logo" className="w-12 h-12 object-contain rounded border bg-white p-1" />
+                ) : (
+                  <div className="w-12 h-12 rounded border border-dashed flex items-center justify-center text-[10px] text-slate-400">No Logo</div>
+                )}
+                <div>
+                  <p className="font-semibold">Company Logo</p>
+                  <p className="text-[10px] text-slate-400">Saved in database (max 2MB)</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border cursor-pointer hover:bg-slate-50 dark:hover:bg-navy-800">
+                  <Upload className="w-3.5 h-3.5 text-brand-600" /> Upload
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBranding('logo', e.target.files[0])} />
+                </label>
+                {form.logoUrl && (
+                  <button type="button" onClick={async () => { await apiRequest('/settings/upload/logo', { method: 'DELETE' }); await refreshSettings(); notify('Logo removed', 'info'); }} className="px-2 py-1.5 rounded-lg border text-red-500">
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-navy-700 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {form.signatureUrl ? (
+                  <img src={form.signatureUrl} alt="Authorized Signature" className="w-20 h-12 object-contain rounded border bg-white p-1" />
+                ) : (
+                  <div className="w-20 h-12 rounded border border-dashed flex items-center justify-center text-[10px] text-slate-400">No Sign</div>
+                )}
+                <div>
+                  <p className="font-semibold">Authorized Signature</p>
+                  <p className="text-[10px] text-slate-400">Saved in database (max 2MB)</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border cursor-pointer hover:bg-slate-50 dark:hover:bg-navy-800">
+                  <Upload className="w-3.5 h-3.5 text-brand-600" /> Upload
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBranding('signature', e.target.files[0])} />
+                </label>
+                {form.signatureUrl && (
+                  <button type="button" onClick={async () => { await apiRequest('/settings/upload/signature', { method: 'DELETE' }); await refreshSettings(); notify('Signature removed', 'info'); }} className="px-2 py-1.5 rounded-lg border text-red-500">
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Custom Client Categories */}

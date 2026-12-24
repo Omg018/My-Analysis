@@ -26,9 +26,9 @@ const expenseSchema = zod_1.z.object({
     campaignId: zod_1.z.string().optional().nullable(),
 });
 router.get('/expenses', auth_1.authenticate, (0, auth_1.requirePermission)('finance'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const { category, preset, from, to, search } = req.query;
+    const { category, preset, from, to, search, day, month, year } = req.query;
     const settings = await (0, settings_routes_1.ensureSettings)();
-    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth);
+    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const expenses = await prisma_1.prisma.expense.findMany({
         where: {
             isDeleted: false,
@@ -136,9 +136,9 @@ router.delete('/expenses/:id', auth_1.authenticate, (0, auth_1.requirePermission
 }));
 // Comprehensive Financial Reports: P&L, Cash Flow, GST Summary, Receivables & Payables
 router.get('/summary', auth_1.authenticate, (0, auth_1.requirePermission)('finance'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const { preset, from, to, category } = req.query;
+    const { preset, from, to, category, day, month, year } = req.query;
     const settings = await (0, settings_routes_1.ensureSettings)();
-    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth);
+    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const dateFilter = (field) => startDate || endDate
         ? {
             [field]: {
@@ -349,6 +349,7 @@ router.get('/summary', auth_1.authenticate, (0, auth_1.requirePermission)('finan
             grossProfit: grossProfit.toNumber(),
             netProfit: netProfit.toNumber(),
             cashProfit: cashProfit.toNumber(),
+            remainingCash: cashProfit.toNumber(),
             profitMargin,
             accountsReceivable: (0, money_1.roundMoney)(accountsReceivable).toNumber(),
             accountsPayable: accountsPayable.toNumber(),

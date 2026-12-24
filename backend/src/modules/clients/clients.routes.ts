@@ -14,7 +14,8 @@ import {
 } from '../../types/enums';
 import { generateNextCode } from '../../utils/numbering';
 import { recordAudit } from '../../utils/audit';
-import { toNumber } from '../../utils/money';
+import { resolveDateRange, toNumber } from '../../utils/money';
+import { ensureSettings } from '../settings/settings.routes';
 
 const router = Router();
 
@@ -79,14 +80,39 @@ router.get(
       marketScope,
       salespersonId,
       includeDeleted,
+      preset,
+      from,
+      to,
+      day,
+      month,
+      year,
       page = '1',
       limit = '50',
-      sortBy = 'createdAt',
+      sortBy = 'updatedAt',
       sortOrder = 'desc',
     } = req.query as Record<string, string | undefined>;
 
+    const settings = await ensureSettings();
+    const { startDate, endDate } = resolveDateRange(
+      preset,
+      from,
+      to,
+      settings.financialYearStartMonth,
+      day,
+      month,
+      year
+    );
+
     const where: Record<string, unknown> = {
       isDeleted: includeDeleted === 'true' ? undefined : false,
+      ...(startDate || endDate
+        ? {
+            createdAt: {
+              ...(startDate ? { gte: startDate } : {}),
+              ...(endDate ? { lte: endDate } : {}),
+            },
+          }
+        : {}),
     };
 
     // Sales executives only see their assigned leads/clients if not manager/admin
@@ -120,15 +146,15 @@ router.get(
 
     const take = Math.min(Number(limit) || 50, 200);
     const skip = (Math.max(Number(page) || 1, 1) - 1) * take;
-    const allowedSort = ['createdAt', 'companyName', 'city', 'status', 'clientCode'];
-    const orderField = allowedSort.includes(sortBy) ? sortBy : 'createdAt';
+    const allowedSort = ['updatedAt', 'createdAt', 'companyName', 'city', 'status', 'clientCode'];
+    const orderField = allowedSort.includes(sortBy) ? sortBy : 'updatedAt';
 
     const [items, total] = await Promise.all([
       prisma.client.findMany({
         where,
         skip,
         take,
-        orderBy: { [orderField]: sortOrder === 'asc' ? 'asc' : 'desc' },
+        orderBy: [{ [orderField]: sortOrder === 'asc' ? 'asc' : 'desc' }, { createdAt: 'desc' }],
         include: {
           assignedSalesperson: { select: { id: true, fullName: true, employeeCode: true } },
           assignedDeveloper: { select: { id: true, fullName: true, employeeCode: true } },
@@ -544,23 +570,52 @@ router.patch(
   authenticate,
   requirePermission('clients'),
   asyncHandler(async (req, res) => {
-    const { status, dueDate, priority } = z
+    const data = z
       .object({
+        title: z.string().min(1).optional(),
+        description: z.string().optional().nullable(),
+        type: z
+          .enum([
+            'FOLLOW_UP',
+            'MEETING',
+            'DEMO',
+            'QUOTATION',
+            'PAYMENT',
+            'LICENSE_EXPIRY',
+            'MAINTENANCE',
+            'BIRTHDAY',
+          ])
+          .optional(),
         status: z.enum(['PENDING', 'COMPLETED', 'CANCELLED']).optional(),
         dueDate: z.string().optional(),
         priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
+        assignedToId: z.string().optional().nullable(),
       })
       .parse(req.body);
 
     const updated = await prisma.followUp.update({
       where: { id: String(req.params.followUpId) },
       data: {
-        ...(status ? { status, completedAt: status === 'COMPLETED' ? new Date() : null } : {}),
-        ...(dueDate ? { dueDate: new Date(dueDate) } : {}),
-        ...(priority ? { priority } : {}),
+        ...(data.title !== undefined ? { title: data.title } : {}),
+        ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.type !== undefined ? { type: data.type } : {}),
+        ...(data.status ? { status: data.status, completedAt: data.status === 'COMPLETED' ? new Date() : null } : {}),
+        ...(data.dueDate ? { dueDate: new Date(data.dueDate) } : {}),
+        ...(data.priority ? { priority: data.priority } : {}),
+        ...(data.assignedToId !== undefined ? { assignedToId: data.assignedToId } : {}),
       },
     });
     res.json(updated);
+  })
+);
+
+router.delete(
+  '/follow-ups/:followUpId',
+  authenticate,
+  requirePermission('clients'),
+  asyncHandler(async (req, res) => {
+    await prisma.followUp.delete({ where: { id: String(req.params.followUpId) } });
+    res.json({ message: 'Follow-up deleted' });
   })
 );
 

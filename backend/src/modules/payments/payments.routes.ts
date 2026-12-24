@@ -5,9 +5,10 @@ import { prisma } from '../../config/prisma';
 import { authenticate, requirePermission } from '../../middleware/auth';
 import { AppError, asyncHandler } from '../../middleware/errorHandler';
 import { PAYMENT_MODES } from '../../types/enums';
-import { roundMoney, toDecimal, toNumber } from '../../utils/money';
+import { resolveDateRange, roundMoney, toDecimal, toNumber } from '../../utils/money';
 import { generateNextCode } from '../../utils/numbering';
 import { recordAudit } from '../../utils/audit';
+import { ensureSettings } from '../settings/settings.routes';
 
 const router = Router();
 
@@ -28,17 +29,22 @@ router.get(
   authenticate,
   requirePermission('payments'),
   asyncHandler(async (req, res) => {
-    const { clientId, invoiceId, paymentMode, search } = req.query as Record<
+    const { clientId, invoiceId, paymentMode, search, preset, from, to, day, month, year } = req.query as Record<
       string,
       string | undefined
     >;
 
+    const settings = await ensureSettings();
+    const { startDate, endDate } = resolveDateRange(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const payments = await prisma.payment.findMany({
       where: {
         isDeleted: false,
         ...(clientId ? { clientId } : {}),
         ...(invoiceId ? { invoiceId } : {}),
         ...(paymentMode ? { paymentMode } : {}),
+        ...(startDate || endDate
+          ? { paymentDate: { ...(startDate ? { gte: startDate } : {}), ...(endDate ? { lte: endDate } : {}) } }
+          : {}),
         ...(search
           ? {
               OR: [
@@ -156,6 +162,61 @@ router.post(
     });
 
     res.status(201).json(result);
+  })
+);
+
+// Edit payment & recalculate linked invoice balance
+router.put(
+  '/:id',
+  authenticate,
+  requirePermission('payments'),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma.payment.findUnique({ where: { id } });
+    if (!existing || existing.isDeleted) throw new AppError('Payment not found', 404);
+
+    const data = paymentSchema.partial().parse(req.body);
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextPayment = await tx.payment.update({
+        where: { id },
+        data: {
+          ...(data.amount !== undefined ? { amount: roundMoney(data.amount) } : {}),
+          ...(data.paymentMode ? { paymentMode: data.paymentMode } : {}),
+          ...(data.paymentDate ? { paymentDate: new Date(data.paymentDate) } : {}),
+          ...(data.referenceNumber !== undefined ? { referenceNumber: data.referenceNumber } : {}),
+          ...(data.notes !== undefined ? { notes: data.notes } : {}),
+        },
+        include: { client: true, invoice: true },
+      });
+
+      if (existing.invoiceId && existing.paymentMode !== 'CREDIT') {
+        const inv = await tx.invoice.findUnique({ where: { id: existing.invoiceId } });
+        if (inv && inv.status !== 'CANCELLED') {
+          const allPayments = await tx.payment.findMany({
+            where: { invoiceId: inv.id, isDeleted: false, paymentMode: { not: 'CREDIT' } },
+          });
+          let paidSum = toDecimal(0);
+          for (const p of allPayments) {
+            paidSum = p.isRefund ? paidSum.minus(toDecimal(p.amount)) : paidSum.plus(toDecimal(p.amount));
+          }
+          const nextPaid = roundMoney(Decimal.max(paidSum, 0));
+          const nextBalance = roundMoney(Decimal.max(toDecimal(inv.totalAmount).minus(nextPaid), 0));
+          const nextStatus = nextBalance.lte(0)
+            ? 'PAID'
+            : nextPaid.gt(0)
+            ? 'PARTIALLY_PAID'
+            : 'ISSUED';
+          await tx.invoice.update({
+            where: { id: inv.id },
+            data: { paidAmount: nextPaid, balanceAmount: nextBalance, status: nextStatus },
+          });
+        }
+      }
+
+      return nextPayment;
+    });
+
+    res.json(updated);
   })
 );
 

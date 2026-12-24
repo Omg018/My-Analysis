@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer, BookOpen, Trash2 } from 'lucide-react';
+import { Plus, Printer, BookOpen, Trash2, Pencil } from 'lucide-react';
 import { apiRequest } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { useApp, buildDateQueryParams } from '../context/AppContext';
 import { DataTable, ColumnDef } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { PrintDocumentModal, PrintDocumentPayload } from '../components/print/PrintDocumentModal';
 
 export function PaymentsPage() {
-  const { formatMoney, notify } = useApp();
+  const { dateFilter, formatMoney, notify } = useApp();
   const [payments, setPayments] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [selectedClientId, setSelectedClientId] = useState('');
   const [ledger, setLedger] = useState<any | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editModal, setEditModal] = useState<any | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintDocumentPayload | null>(null);
 
   const [form, setForm] = useState({
@@ -26,13 +28,26 @@ export function PaymentsPage() {
     isRefund: false,
   });
 
+  const [editForm, setEditForm] = useState({
+    amount: 0,
+    paymentMode: 'UPI',
+    referenceNumber: '',
+    paymentDate: '',
+    notes: '',
+    isRefund: false,
+  });
+
   const load = () => {
-    apiRequest<any[]>('/payments').then(setPayments);
+    const qs = buildDateQueryParams(dateFilter).toString();
+    apiRequest<any[]>(`/payments${qs ? `?${qs}` : ''}`).then(setPayments);
     apiRequest<any[]>('/invoices').then(setInvoices).catch(() => {});
   };
 
   useEffect(() => {
     load();
+  }, [dateFilter]);
+
+  useEffect(() => {
     apiRequest<{ items: any[] }>('/clients').then((r) => {
       setClients(r.items);
       if (r.items.length > 0) setSelectedClientId(r.items[0].id);
@@ -61,6 +76,25 @@ export function PaymentsPage() {
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to record payment', 'error');
+    }
+  };
+
+  const handleEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editModal) return;
+    try {
+      await apiRequest(`/payments/${editModal.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...editForm,
+          amount: Number(editForm.amount),
+        }),
+      });
+      notify('Payment updated & invoice balance recalculated');
+      setEditModal(null);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to update payment', 'error');
     }
   };
 
@@ -122,6 +156,23 @@ export function PaymentsPage() {
               <Printer className="w-4 h-4 text-brand-600" />
             </button>
             <button
+              onClick={() => {
+                setEditForm({
+                  amount: r.amount,
+                  paymentMode: r.paymentMode,
+                  referenceNumber: r.referenceNumber || '',
+                  paymentDate: r.paymentDate ? new Date(r.paymentDate).toISOString().slice(0, 10) : '',
+                  notes: r.notes || '',
+                  isRefund: Boolean(r.isRefund),
+                });
+                setEditModal(r);
+              }}
+              title="Edit Payment"
+              className="p-1.5 rounded text-slate-600 hover:bg-slate-100 dark:hover:bg-navy-800"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
               onClick={async () => {
                 if (!confirm(`Delete payment ${r.receiptNumber}? Invoice balance will recalculate automatically.`)) return;
                 await apiRequest(`/payments/${r.id}`, { method: 'DELETE' });
@@ -144,14 +195,16 @@ export function PaymentsPage() {
             <BookOpen className="w-5 h-5 text-brand-600" />
             <h2 className="text-base font-bold">Customer Account Ledger</h2>
           </div>
-          <div className="flex items-center gap-2">
-            <select
-              value={selectedClientId}
-              onChange={(e) => setSelectedClientId(e.target.value)}
-              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950"
-            >
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.companyName} ({c.clientCode})</option>)}
-            </select>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-64">
+              <SearchableSelect
+                label="Select Client Ledger"
+                value={selectedClientId}
+                onChange={setSelectedClientId}
+                options={clients.map((c) => ({ value: c.id, label: c.companyName, subLabel: c.clientCode }))}
+                placeholder="Search client..."
+              />
+            </div>
             {ledger && (
               <button
                 onClick={() =>
@@ -217,28 +270,85 @@ export function PaymentsPage() {
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Record Customer Payment">
         <form onSubmit={handleCreate} className="space-y-3 text-xs">
-          <select required value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value, invoiceId: '' })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-            <option value="">Select Client *</option>
-            {clients.map((c) => <option key={c.id} value={c.id}>{c.companyName}</option>)}
-          </select>
-          <select value={form.invoiceId} onChange={(e) => {
-            const inv = clientInvoices.find((i) => i.id === e.target.value);
-            setForm({ ...form, invoiceId: e.target.value, amount: inv?.balanceAmount || form.amount });
-          }} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-            <option value="">On Account / Advance (No Invoice)</option>
-            {clientInvoices.map((i) => <option key={i.id} value={i.id}>{i.invoiceNumber} — Bal: {formatMoney(i.balanceAmount)}</option>)}
-          </select>
+          <SearchableSelect
+            label="Client"
+            required
+            value={form.clientId}
+            onChange={(val) => setForm({ ...form, clientId: val, invoiceId: '' })}
+            options={clients.map((c) => ({ value: c.id, label: c.companyName, subLabel: c.clientCode }))}
+            placeholder="Search client..."
+          />
+          <SearchableSelect
+            label="Linked Invoice"
+            value={form.invoiceId}
+            onChange={(val) => {
+              const inv = clientInvoices.find((i) => i.id === val);
+              setForm({ ...form, invoiceId: val, amount: inv?.balanceAmount || form.amount });
+            }}
+            options={clientInvoices.map((i) => ({ value: i.id, label: i.invoiceNumber, subLabel: `Bal: ${formatMoney(i.balanceAmount)}` }))}
+            emptyOptionLabel="On Account / Advance (No Invoice)"
+            placeholder="Search invoice..."
+          />
           <div className="grid grid-cols-2 gap-3">
-            <input type="number" step="0.01" required placeholder="Amount *" value={form.amount} onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <select value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['UPI', 'CASH', 'BANK_TRANSFER', 'NEFT', 'IMPS', 'CHEQUE', 'CREDIT'].map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
-            </select>
+            <div>
+              <label className="block font-medium mb-1">Amount *</label>
+              <input type="number" step="0.01" required placeholder="0.00" value={form.amount} onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Payment Mode</label>
+              <select value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['UPI', 'CASH', 'BANK_TRANSFER', 'NEFT', 'IMPS', 'CHEQUE', 'CREDIT'].map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
+              </select>
+            </div>
           </div>
-          <input placeholder="UTR / Reference Number" value={form.referenceNumber} onChange={(e) => setForm({ ...form, referenceNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          <div>
+            <label className="block font-medium mb-1">UTR / Reference Number</label>
+            <input placeholder="UTR / Reference Number" value={form.referenceNumber} onChange={(e) => setForm({ ...form, referenceNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Notes</label>
+            <input placeholder="Optional notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
           <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.isRefund} onChange={(e) => setForm({ ...form, isRefund: e.target.checked })} /> This is a refund</label>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold">Save Payment</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!editModal} onClose={() => setEditModal(null)} title={`Edit Payment ${editModal?.receiptNumber || ''}`}>
+        <form onSubmit={handleEdit} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Amount *</label>
+              <input type="number" step="0.01" required value={editForm.amount} onChange={(e) => setEditForm({ ...editForm, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Payment Mode</label>
+              <select value={editForm.paymentMode} onChange={(e) => setEditForm({ ...editForm, paymentMode: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['UPI', 'CASH', 'BANK_TRANSFER', 'NEFT', 'IMPS', 'CHEQUE', 'CREDIT'].map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Payment Date</label>
+              <input type="date" value={editForm.paymentDate} onChange={(e) => setEditForm({ ...editForm, paymentDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">UTR / Reference Number</label>
+              <input value={editForm.referenceNumber} onChange={(e) => setEditForm({ ...editForm, referenceNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Notes</label>
+            <input value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
+          <label className="inline-flex items-center gap-2"><input type="checkbox" checked={editForm.isRefund} onChange={(e) => setEditForm({ ...editForm, isRefund: e.target.checked })} /> This is a refund</label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditModal(null)} className="px-4 py-2 rounded-lg border">Cancel</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Update Payment</button>
           </div>
         </form>
       </Modal>

@@ -8,6 +8,7 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const money_1 = require("../../utils/money");
 const numbering_1 = require("../../utils/numbering");
 const audit_1 = require("../../utils/audit");
+const settings_routes_1 = require("../settings/settings.routes");
 const router = (0, express_1.Router)();
 // Referral Partners CRUD
 const partnerSchema = zod_1.z.object({
@@ -56,13 +57,81 @@ router.post('/partners', auth_1.authenticate, (0, auth_1.requirePermission)('com
     });
     res.status(201).json(created);
 }));
+// Edit Commission (allows editing invoice/eligible price, rate, type, status, notes)
+router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('commissions'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma_1.prisma.commission.findUnique({ where: { id } });
+    if (!existing)
+        throw new errorHandler_1.AppError('Commission not found', 404);
+    const data = zod_1.z
+        .object({
+        eligibleAmount: zod_1.z.number().min(0).optional(),
+        commissionType: zod_1.z.enum(['FIXED', 'PERCENTAGE']).optional(),
+        rate: zod_1.z.number().min(0).optional(),
+        status: zod_1.z.enum(['PENDING', 'ELIGIBLE', 'APPROVED', 'PAID', 'CANCELLED']).optional(),
+        notes: zod_1.z.string().optional().nullable(),
+    })
+        .parse(req.body);
+    const nextEligible = data.eligibleAmount !== undefined ? (0, money_1.roundMoney)(data.eligibleAmount) : (0, money_1.toDecimal)(existing.eligibleAmount);
+    const nextType = data.commissionType ?? existing.commissionType;
+    const nextRate = data.rate !== undefined ? (0, money_1.toDecimal)(data.rate) : (0, money_1.toDecimal)(existing.rate);
+    const nextAmount = nextType === 'FIXED'
+        ? (0, money_1.roundMoney)(nextRate)
+        : (0, money_1.roundMoney)(nextEligible.mul(nextRate).div(100));
+    const updated = await prisma_1.prisma.commission.update({
+        where: { id },
+        data: {
+            eligibleAmount: nextEligible,
+            commissionType: nextType,
+            rate: nextRate,
+            commissionAmount: nextAmount,
+            ...(data.status ? { status: data.status } : {}),
+            ...(data.notes !== undefined ? { notes: data.notes } : {}),
+        },
+        include: {
+            referralPartner: true,
+            employee: true,
+            client: true,
+            invoice: true,
+        },
+    });
+    await (0, audit_1.recordAudit)({
+        userId: req.user.id,
+        action: 'UPDATE',
+        entityType: 'Commission',
+        entityId: id,
+        summary: `Updated commission ${updated.commissionCode} (Eligible: ₹${(0, money_1.toNumber)(nextEligible)}, Payout: ₹${(0, money_1.toNumber)(nextAmount)})`,
+    });
+    res.json(updated);
+}));
+router.put('/partners/:id', auth_1.authenticate, (0, auth_1.requirePermission)('commissions'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const data = partnerSchema.partial().parse(req.body);
+    const updated = await prisma_1.prisma.referralPartner.update({
+        where: { id: String(req.params.id) },
+        data: {
+            ...data,
+            ...(data.email !== undefined ? { email: data.email || null } : {}),
+        },
+    });
+    res.json(updated);
+}));
 // List Commissions
 router.get('/', auth_1.authenticate, (0, auth_1.requirePermission)('commissions'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const { status, recipientType } = req.query;
+    const { status, recipientType, preset, from, to, day, month, year } = req.query;
+    const settings = await (0, settings_routes_1.ensureSettings)();
+    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const commissions = await prisma_1.prisma.commission.findMany({
         where: {
             ...(status ? { status } : {}),
             ...(recipientType ? { recipientType } : {}),
+            ...(startDate || endDate
+                ? {
+                    createdAt: {
+                        ...(startDate ? { gte: startDate } : {}),
+                        ...(endDate ? { lte: endDate } : {}),
+                    },
+                }
+                : {}),
         },
         include: {
             referralPartner: { select: { id: true, name: true, shopName: true, phone: true } },
@@ -95,6 +164,7 @@ const createCommissionSchema = zod_1.z.object({
     invoiceId: zod_1.z.string(),
     commissionType: zod_1.z.enum(['FIXED', 'PERCENTAGE']).default('PERCENTAGE'),
     rate: zod_1.z.number().min(0),
+    eligibleAmount: zod_1.z.number().min(0).optional(),
     isRecurring: zod_1.z.boolean().default(false),
     notes: zod_1.z.string().optional().nullable(),
 });
@@ -111,7 +181,9 @@ router.post('/', auth_1.authenticate, (0, auth_1.requirePermission)('commissions
     }
     // Rule 11: Commission eligibility - check if invoice has collected payment or paid status
     const isEligible = invoice.status === 'PAID' || (0, money_1.toNumber)(invoice.paidAmount) > 0;
-    const eligibleAmount = (0, money_1.toDecimal)(invoice.taxableAmount); // Commission on pre-tax revenue
+    const eligibleAmount = data.eligibleAmount !== undefined
+        ? (0, money_1.roundMoney)(data.eligibleAmount)
+        : (0, money_1.toDecimal)(invoice.taxableAmount); // Commission on pre-tax revenue unless edited
     const commissionAmount = data.commissionType === 'FIXED'
         ? (0, money_1.roundMoney)(data.rate)
         : (0, money_1.roundMoney)(eligibleAmount.mul(data.rate).div(100));
@@ -160,6 +232,53 @@ router.post('/', auth_1.authenticate, (0, auth_1.requirePermission)('commissions
         summary: `Created commission ${created.commissionCode} (₹${(0, money_1.toNumber)(created.commissionAmount)}) on ${invoice.invoiceNumber}`,
     });
     res.status(201).json(created);
+}));
+// Edit Commission (allows editing invoice/eligible price, rate, type, status, notes)
+router.put('/:id', auth_1.authenticate, (0, auth_1.requirePermission)('commissions'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = String(req.params.id);
+    const existing = await prisma_1.prisma.commission.findUnique({ where: { id } });
+    if (!existing)
+        throw new errorHandler_1.AppError('Commission not found', 404);
+    const data = zod_1.z
+        .object({
+        eligibleAmount: zod_1.z.number().min(0).optional(),
+        commissionType: zod_1.z.enum(['FIXED', 'PERCENTAGE']).optional(),
+        rate: zod_1.z.number().min(0).optional(),
+        status: zod_1.z.enum(['PENDING', 'ELIGIBLE', 'APPROVED', 'PAID', 'CANCELLED']).optional(),
+        notes: zod_1.z.string().optional().nullable(),
+    })
+        .parse(req.body);
+    const nextEligible = data.eligibleAmount !== undefined ? (0, money_1.roundMoney)(data.eligibleAmount) : (0, money_1.toDecimal)(existing.eligibleAmount);
+    const nextType = data.commissionType ?? existing.commissionType;
+    const nextRate = data.rate !== undefined ? (0, money_1.toDecimal)(data.rate) : (0, money_1.toDecimal)(existing.rate);
+    const nextAmount = nextType === 'FIXED'
+        ? (0, money_1.roundMoney)(nextRate)
+        : (0, money_1.roundMoney)(nextEligible.mul(nextRate).div(100));
+    const updated = await prisma_1.prisma.commission.update({
+        where: { id },
+        data: {
+            eligibleAmount: nextEligible,
+            commissionType: nextType,
+            rate: nextRate,
+            commissionAmount: nextAmount,
+            ...(data.status ? { status: data.status } : {}),
+            ...(data.notes !== undefined ? { notes: data.notes } : {}),
+        },
+        include: {
+            referralPartner: true,
+            employee: true,
+            client: true,
+            invoice: true,
+        },
+    });
+    await (0, audit_1.recordAudit)({
+        userId: req.user.id,
+        action: 'UPDATE',
+        entityType: 'Commission',
+        entityId: id,
+        summary: `Updated commission ${updated.commissionCode} (Eligible: ₹${(0, money_1.toNumber)(nextEligible)}, Payout: ₹${(0, money_1.toNumber)(nextAmount)})`,
+    });
+    res.json(updated);
 }));
 // Pay commission (prevents duplicate payments & logs Expense)
 router.post('/:id/pay', auth_1.authenticate, (0, auth_1.requirePermission)('commissions'), (0, errorHandler_1.asyncHandler)(async (req, res) => {

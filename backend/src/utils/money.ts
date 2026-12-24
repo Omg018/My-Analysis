@@ -173,9 +173,40 @@ export function resolveDateRange(
   preset?: string,
   from?: string,
   to?: string,
-  fyStartMonth = 4
+  fyStartMonth = 4,
+  day?: string,
+  month?: string,
+  year?: string
 ): { startDate?: Date; endDate?: Date } {
   const now = new Date();
+
+  if (day) {
+    const start = new Date(`${day}T00:00:00.000`);
+    const end = new Date(`${day}T23:59:59.999`);
+    if (!isNaN(start.getTime())) return { startDate: start, endDate: end };
+  }
+
+  if (month) {
+    const m = Number(month);
+    const y = Number(year || now.getFullYear());
+    if (m >= 1 && m <= 12 && y >= 1970) {
+      return {
+        startDate: new Date(y, m - 1, 1, 0, 0, 0, 0),
+        endDate: new Date(y, m, 0, 23, 59, 59, 999),
+      };
+    }
+  }
+
+  if (year && !month && !preset) {
+    const y = Number(year);
+    if (y >= 1970) {
+      return {
+        startDate: new Date(y, 0, 1, 0, 0, 0, 0),
+        endDate: new Date(y, 11, 31, 23, 59, 59, 999),
+      };
+    }
+  }
+
   const p = (preset || 'all') as DatePreset;
 
   if (p === 'custom' || (from && to)) {

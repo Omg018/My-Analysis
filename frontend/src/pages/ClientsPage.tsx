@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Eye, CheckCircle2, Trash2, Pencil } from 'lucide-react';
 import { apiRequest } from '../api/client';
-import { useApp } from '../context/AppContext';
+import { useApp, buildDateQueryParams } from '../context/AppContext';
 import { DataTable, ColumnDef } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 
 export interface ClientRow {
   id: string;
@@ -53,7 +54,7 @@ const STATUSES = [
 ];
 
 export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
-  const { formatMoney, notify, settings } = useApp();
+  const { dateFilter, formatMoney, notify, settings } = useApp();
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [employees, setEmployees] = useState<{ id: string; fullName: string }[]>([]);
   const [partners, setPartners] = useState<{ id: string; name: string; shopName?: string }[]>([]);
@@ -108,7 +109,7 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
   const [form, setForm] = useState(makeBlankForm);
 
   const loadData = async () => {
-    const params = new URLSearchParams();
+    const params = buildDateQueryParams(dateFilter);
     if (leadsOnly) params.set('isLead', 'true');
     if (statusFilter) params.set('status', statusFilter);
     if (catFilter) params.set('category', catFilter);
@@ -118,10 +119,13 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
 
   useEffect(() => {
     loadData();
+  }, [leadsOnly, statusFilter, catFilter, dateFilter]);
+
+  useEffect(() => {
     apiRequest<{ id: string; fullName: string }[]>('/employees').then(setEmployees).catch(() => {});
     apiRequest<{ id: string; name: string; shopName?: string }[]>('/commissions/partners').then(setPartners).catch(() => {});
     apiRequest<{ id: string; name: string }[]>('/marketing/campaigns').then(setCampaigns).catch(() => {});
-  }, [leadsOnly, statusFilter, catFilter]);
+  }, []);
 
   const openCreate = () => {
     setEditingId(null);
@@ -142,7 +146,10 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
       distanceKm: row.distanceKm || 0,
       travelTimeMinutes: row.travelTimeMinutes || 0,
       locationType: row.locationType || 'SAME_CITY',
-      assignedSalespersonId: r.assignedSalesperson?.id || '',
+      assignedSalespersonId: r.assignedSalesperson?.id || row.assignedSalespersonId || '',
+      assignedDeveloperId: row.assignedDeveloper?.id || row.assignedDeveloperId || '',
+      referralPartnerId: row.referralPartnerId || '',
+      campaignId: row.campaignId || '',
     }));
     setModalOpen(true);
   };
@@ -283,27 +290,27 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
               : 'Complete customer directory with location intelligence, credit limits & 360° profiles.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-900"
-          >
-            <option value="">All Statuses</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
-            ))}
-          </select>
-          <select
-            value={catFilter}
-            onChange={(e) => setCatFilter(e.target.value)}
-            className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-navy-700 bg-white dark:bg-navy-900"
-          >
-            <option value="">All Categories</option>
-            {allCategories.map((c) => (
-              <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="w-44 text-xs">
+            <SearchableSelect
+              label="Filter Status"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={STATUSES.map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))}
+              emptyOptionLabel="All Statuses"
+              placeholder="Status..."
+            />
+          </div>
+          <div className="w-48 text-xs">
+            <SearchableSelect
+              label="Filter Category"
+              value={catFilter}
+              onChange={setCatFilter}
+              options={allCategories.map((c) => ({ value: c, label: c.replace(/_/g, ' ') }))}
+              emptyOptionLabel="All Categories"
+              placeholder="Category..."
+            />
+          </div>
           <button
             onClick={openCreate}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm"
@@ -404,34 +411,57 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
           <div className="border-t border-slate-200 dark:border-navy-700 pt-4">
             <p className="font-semibold text-sm mb-3">Classification, CRM & Credit</p>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <Select label="Business Category" value={form.businessCategory} onChange={(v) => setForm({ ...form, businessCategory: v })} options={allCategories} />
+              <SearchableSelect
+                label="Business Category"
+                value={form.businessCategory}
+                onChange={(v) => setForm({ ...form, businessCategory: v })}
+                options={allCategories.map((c) => ({ value: c, label: c.replace(/_/g, ' ') }))}
+                placeholder="Search category..."
+              />
               <Input label="Custom Category (if Other)" value={form.customCategory} onChange={(v) => setForm({ ...form, customCategory: v })} />
               <Select label="Client Size" value={form.clientSize} onChange={(v) => setForm({ ...form, clientSize: v })} options={['SMALL', 'MEDIUM', 'LARGE', 'ENTERPRISE']} />
-              <Select label="Lead Source" value={form.leadSource} onChange={(v) => setForm({ ...form, leadSource: v })} options={LEAD_SOURCES} />
+              <SearchableSelect
+                label="Lead Source"
+                value={form.leadSource}
+                onChange={(v) => setForm({ ...form, leadSource: v })}
+                options={LEAD_SOURCES.map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))}
+                placeholder="Search source..."
+              />
               <Select label="CRM Status" value={form.status} onChange={(v) => setForm({ ...form, status: v, isLead: v !== 'CONVERTED_CUSTOMER' })} options={STATUSES} />
               <Input label="Credit Limit (₹)" type="number" value={String(form.creditLimit)} onChange={(v) => setForm({ ...form, creditLimit: Number(v) })} />
               <Input label="Credit Period (Days)" type="number" value={String(form.creditPeriodDays)} onChange={(v) => setForm({ ...form, creditPeriodDays: Number(v) })} />
-              <div>
-                <label className="block font-medium mb-1">Assigned Salesperson</label>
-                <select value={form.assignedSalespersonId} onChange={(e) => setForm({ ...form, assignedSalespersonId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-                  <option value="">Unassigned</option>
-                  {employees.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Referral Partner</label>
-                <select value={form.referralPartnerId} onChange={(e) => setForm({ ...form, referralPartnerId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-                  <option value="">None</option>
-                  {partners.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.shopName || 'Partner'})</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Marketing Campaign</label>
-                <select value={form.campaignId} onChange={(e) => setForm({ ...form, campaignId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-                  <option value="">None</option>
-                  {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
+              <SearchableSelect
+                label="Assigned Salesperson"
+                value={form.assignedSalespersonId}
+                onChange={(v) => setForm({ ...form, assignedSalespersonId: v })}
+                options={employees.map((e) => ({ value: e.id, label: e.fullName }))}
+                emptyOptionLabel="Unassigned"
+                placeholder="Search employee..."
+              />
+              <SearchableSelect
+                label="Assigned Developer"
+                value={form.assignedDeveloperId}
+                onChange={(v) => setForm({ ...form, assignedDeveloperId: v })}
+                options={employees.map((e) => ({ value: e.id, label: e.fullName }))}
+                emptyOptionLabel="Unassigned"
+                placeholder="Search developer..."
+              />
+              <SearchableSelect
+                label="Referral Partner"
+                value={form.referralPartnerId}
+                onChange={(v) => setForm({ ...form, referralPartnerId: v })}
+                options={partners.map((p) => ({ value: p.id, label: p.name, subLabel: p.shopName || 'Partner' }))}
+                emptyOptionLabel="None"
+                placeholder="Search partner..."
+              />
+              <SearchableSelect
+                label="Marketing Campaign"
+                value={form.campaignId}
+                onChange={(v) => setForm({ ...form, campaignId: v })}
+                options={campaigns.map((c) => ({ value: c.id, label: c.name }))}
+                emptyOptionLabel="None"
+                placeholder="Search campaign..."
+              />
             </div>
           </div>
 

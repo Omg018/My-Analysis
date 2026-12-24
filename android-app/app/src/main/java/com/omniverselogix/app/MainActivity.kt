@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
-import com.omniverselogix.app.ai.GeminiAgentService
+import com.omniverselogix.app.ai.AiCopilotController
 import com.omniverselogix.app.data.OmniverseApi
 import com.omniverselogix.app.data.SecurePrefs
 import com.omniverselogix.app.ui.*
@@ -37,16 +37,16 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
 
-        val prefs = SecurePrefs(this)
-        val api = OmniverseApi(prefs)
-        val agent = GeminiAgentService(prefs, api)
+        val copilot = (application as OmniverseApp).copilot
+        val prefs = copilot.prefs
+        val api = copilot.api
 
         setContent {
             OmniverseRootApp(
                 activity = this,
                 prefs = prefs,
                 api = api,
-                agent = agent,
+                copilot = copilot,
                 selectedTab = targetTabState,
                 onTabChange = { targetTabState = it; startVoiceState = false },
                 initialTool = targetToolState,
@@ -81,7 +81,7 @@ fun OmniverseRootApp(
     activity: FragmentActivity,
     prefs: SecurePrefs,
     api: OmniverseApi,
-    agent: GeminiAgentService,
+    copilot: AiCopilotController,
     selectedTab: String,
     onTabChange: (String) -> Unit,
     initialTool: String,
@@ -92,6 +92,13 @@ fun OmniverseRootApp(
     val scope = rememberCoroutineScope()
     val config = LocalConfiguration.current
     val isTabletOrLandscape = config.screenWidthDp >= 600
+    val webRefreshTick by copilot.webRefreshTick.collectAsState()
+
+    LaunchedEffect(webRefreshTick) {
+        if (webRefreshTick > 0) {
+            webHolder.reload()
+        }
+    }
 
     var isUnlocked by remember {
         mutableStateOf(!(prefs.biometricEnabled && !prefs.token.isNullOrBlank() && BiometricHelper.isAvailable(activity)))
@@ -210,9 +217,8 @@ fun OmniverseRootApp(
                             ) {
                                 when (selectedTab) {
                                     "ai" -> AiCopilotScreen(
-                                        agent = agent,
+                                        copilot = copilot,
                                         startVoiceImmediately = startVoice,
-                                        onDataMutated = { webHolder.reload() },
                                         onOpenRoute = { route ->
                                             onTabChange("web")
                                             webHolder.navigateRoute(route)

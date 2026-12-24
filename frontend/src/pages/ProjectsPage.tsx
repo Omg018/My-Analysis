@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, LayoutGrid, List, Printer, Trash2 } from 'lucide-react';
+import { Plus, LayoutGrid, List, Printer, Trash2, Pencil } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { PrintDocumentModal, PrintDocumentPayload } from '../components/print/PrintDocumentModal';
 
 const PROJECT_STATUSES = [
@@ -19,10 +20,12 @@ export function ProjectsPage() {
   const [employees, setEmployees] = useState<any[]>([]);
   const [view, setView] = useState<'kanban' | 'list'>('kanban');
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [taskModal, setTaskModal] = useState<string | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintDocumentPayload | null>(null);
 
-  const [form, setForm] = useState({ name: '', clientId: '', projectValue: 50000, deadline: '', projectManagerId: '', status: 'PLANNING' });
+  const makeBlankForm = () => ({ name: '', clientId: '', projectValue: 50000, deadline: '', projectManagerId: '', status: 'PLANNING' });
+  const [form, setForm] = useState(makeBlankForm);
   const [taskForm, setTaskForm] = useState({ title: '', assignedToId: '', priority: 'MEDIUM' });
 
   // Current user is always assignable ("Me"), even if their account has no employee profile yet.
@@ -41,10 +44,29 @@ export function ProjectsPage() {
     apiRequest<any[]>('/employees').then(setEmployees).catch(() => {});
   }, []);
 
-  const createProject = async (e: React.FormEvent) => {
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(makeBlankForm());
+    setModalOpen(true);
+  };
+
+  const openEdit = (p: any) => {
+    setEditingId(p.id);
+    setForm({
+      name: p.name,
+      clientId: p.clientId,
+      projectValue: Number(p.projectValue) || 0,
+      deadline: p.deadline ? new Date(p.deadline).toISOString().slice(0, 10) : '',
+      projectManagerId: p.projectManagerId || '',
+      status: p.status || 'PLANNING',
+    });
+    setModalOpen(true);
+  };
+
+  const saveProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/projects', {
-      method: 'POST',
+    await apiRequest(editingId ? `/projects/${editingId}` : '/projects', {
+      method: editingId ? 'PUT' : 'POST',
       body: JSON.stringify({
         ...form,
         projectValue: Number(form.projectValue),
@@ -52,7 +74,7 @@ export function ProjectsPage() {
         deadline: form.deadline || null,
       }),
     });
-    notify('Project created');
+    notify(editingId ? 'Project updated' : 'Project created');
     setModalOpen(false);
     load();
   };
@@ -86,7 +108,7 @@ export function ProjectsPage() {
               <List className="w-3.5 h-3.5" /> List
             </button>
           </div>
-          <button onClick={() => setModalOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold">
+          <button onClick={openCreate} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold">
             <Plus className="w-4 h-4" /> New Project
           </button>
         </div>
@@ -125,6 +147,12 @@ export function ProjectsPage() {
                           }
                         >
                           <Printer className="w-3.5 h-3.5 text-slate-400 hover:text-brand-600" />
+                        </button>
+                        <button
+                          onClick={() => openEdit(p)}
+                          title="Edit Project"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-amber-600" />
                         </button>
                         <button
                           onClick={async () => {
@@ -199,7 +227,7 @@ export function ProjectsPage() {
               <tr>
                 <th className="px-4 py-3">Code</th><th className="px-4 py-3">Project</th><th className="px-4 py-3">Client</th>
                 <th className="px-4 py-3 text-right">Value</th><th className="px-4 py-3 text-right">Expenses</th><th className="px-4 py-3 text-right">Profit</th>
-                <th className="px-4 py-3">Progress</th><th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Progress</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-navy-800">
@@ -213,6 +241,23 @@ export function ProjectsPage() {
                   <td className="px-4 py-3 text-right font-bold text-emerald-600">{formatMoney(p.profitability)}</td>
                   <td className="px-4 py-3">{p.completionPercentage}%</td>
                   <td className="px-4 py-3"><StatusBadge status={p.status} /></td>
+                  <td className="px-4 py-3 text-right space-x-1">
+                    <button onClick={() => openEdit(p)} title="Edit Project" className="p-1.5 rounded text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30">
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={async () => {
+                        if (!confirm(`Delete project ${p.name}?`)) return;
+                        await apiRequest(`/projects/${p.id}`, { method: 'DELETE' });
+                        notify('Project moved to trash', 'info');
+                        load();
+                      }}
+                      title="Delete Project"
+                      className="p-1.5 rounded text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -220,39 +265,72 @@ export function ProjectsPage() {
         </div>
       )}
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Create Project">
-        <form onSubmit={createProject} className="space-y-3 text-xs">
-          <input required placeholder="Project Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-          <div className="grid grid-cols-2 gap-3">
-            <select required value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              <option value="">Select Client *</option>
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.companyName}</option>)}
-            </select>
-            <input type="number" placeholder="Project Value (₹)" value={form.projectValue} onChange={(e) => setForm({ ...form, projectValue: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <input type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
-            <select value={form.projectManagerId} onChange={(e) => setForm({ ...form, projectManagerId: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              <option value="">Project Manager</option>
-              {assignable.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}
-            </select>
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Project' : 'Create Project'}>
+        <form onSubmit={saveProject} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-medium mb-1">Project Name *</label>
+            <input required placeholder="Project Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <SearchableSelect
+              label="Client"
+              required
+              value={form.clientId}
+              onChange={(val) => setForm({ ...form, clientId: val })}
+              options={clients.map((c) => ({ value: c.id, label: c.companyName, subLabel: c.clientCode }))}
+              placeholder="Search client..."
+            />
+            <div>
+              <label className="block font-medium mb-1">Project Value (₹)</label>
+              <input type="number" placeholder="Project Value (₹)" value={form.projectValue} onChange={(e) => setForm({ ...form, projectValue: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Deadline</label>
+              <input type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+            </div>
+            <SearchableSelect
+              label="Project Manager"
+              value={form.projectManagerId}
+              onChange={(val) => setForm({ ...form, projectManagerId: val })}
+              options={assignable.map((e) => ({ value: e.id, label: e.fullName }))}
+              emptyOptionLabel="Unassigned"
+              placeholder="Search manager..."
+            />
+            <div>
+              <label className="block font-medium mb-1">Status</label>
+              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
+              </select>
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">Create Project</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold">{editingId ? 'Save Changes' : 'Create Project'}</button>
           </div>
         </form>
       </Modal>
 
       <Modal open={!!taskModal} onClose={() => setTaskModal(null)} title="Add Project Task">
         <form onSubmit={addTask} className="space-y-3 text-xs">
-          <input required placeholder="Task Title *" value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          <div>
+            <label className="block font-medium mb-1">Task Title *</label>
+            <input required placeholder="Task Title *" value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950" />
+          </div>
           <div className="grid grid-cols-2 gap-3">
-            <select value={taskForm.assignedToId} onChange={(e) => setTaskForm({ ...taskForm, assignedToId: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              <option value="">Assign Developer</option>
-              {assignable.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}
-            </select>
-            <select value={taskForm.priority} onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
-              {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            <SearchableSelect
+              label="Assign Developer"
+              value={taskForm.assignedToId}
+              onChange={(val) => setTaskForm({ ...taskForm, assignedToId: val })}
+              options={assignable.map((e) => ({ value: e.id, label: e.fullName }))}
+              emptyOptionLabel="Unassigned"
+              placeholder="Search developer..."
+            />
+            <div>
+              <label className="block font-medium mb-1">Priority</label>
+              <select value={taskForm.priority} onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950">
+                {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setTaskModal(null)} className="px-4 py-2 rounded-lg border">Cancel</button>

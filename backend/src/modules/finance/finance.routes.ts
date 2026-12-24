@@ -31,13 +31,16 @@ router.get(
   authenticate,
   requirePermission('finance'),
   asyncHandler(async (req, res) => {
-    const { category, preset, from, to, search } = req.query as Record<string, string | undefined>;
+    const { category, preset, from, to, search, day, month, year } = req.query as Record<string, string | undefined>;
     const settings = await ensureSettings();
     const { startDate, endDate } = resolveDateRange(
       preset,
       from,
       to,
-      settings.financialYearStartMonth
+      settings.financialYearStartMonth,
+      day,
+      month,
+      year
     );
 
     const expenses = await prisma.expense.findMany({
@@ -177,13 +180,16 @@ router.get(
   authenticate,
   requirePermission('finance'),
   asyncHandler(async (req, res) => {
-    const { preset, from, to, category } = req.query as Record<string, string | undefined>;
+    const { preset, from, to, category, day, month, year } = req.query as Record<string, string | undefined>;
     const settings = await ensureSettings();
     const { startDate, endDate } = resolveDateRange(
       preset,
       from,
       to,
-      settings.financialYearStartMonth
+      settings.financialYearStartMonth,
+      day,
+      month,
+      year
     );
 
     const dateFilter = (field: string) =>
@@ -440,6 +446,7 @@ router.get(
         grossProfit: grossProfit.toNumber(),
         netProfit: netProfit.toNumber(),
         cashProfit: cashProfit.toNumber(),
+        remainingCash: cashProfit.toNumber(),
         profitMargin,
         accountsReceivable: roundMoney(accountsReceivable).toNumber(),
         accountsPayable: accountsPayable.toNumber(),

@@ -1,8 +1,12 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ensureSettings = ensureSettings;
 const express_1 = require("express");
 const zod_1 = require("zod");
+const fs_1 = __importDefault(require("fs"));
 const prisma_1 = require("../../config/prisma");
 const upload_1 = require("../../config/upload");
 const auth_1 = require("../../middleware/auth");
@@ -115,7 +119,27 @@ router.post('/upload/:assetType', auth_1.authenticate, (0, auth_1.requireRoles)(
     if (!req.file) {
         return res.status(400).json({ error: 'No file uploaded' });
     }
-    const url = `/uploads/${req.file.filename}`;
+    if (!req.file.mimetype.startsWith('image/')) {
+        try {
+            fs_1.default.unlinkSync(req.file.path);
+        }
+        catch { }
+        return res.status(400).json({ error: 'Only image files are allowed for logo/signature' });
+    }
+    if (req.file.size > 2 * 1024 * 1024) {
+        try {
+            fs_1.default.unlinkSync(req.file.path);
+        }
+        catch { }
+        return res.status(400).json({ error: 'Image must be smaller than 2 MB' });
+    }
+    // Store as Base64 Data URI directly in the database so it persists across Render restarts/domains
+    const buf = fs_1.default.readFileSync(req.file.path);
+    try {
+        fs_1.default.unlinkSync(req.file.path);
+    }
+    catch { }
+    const url = `data:${req.file.mimetype};base64,${buf.toString('base64')}`;
     const field = String(req.params.assetType) === 'signature' ? 'signatureUrl' : 'logoUrl';
     await ensureSettings();
     const updated = await prisma_1.prisma.businessSettings.update({
@@ -123,5 +147,14 @@ router.post('/upload/:assetType', auth_1.authenticate, (0, auth_1.requireRoles)(
         data: { [field]: url },
     });
     res.json({ url, settings: updated });
+}));
+router.delete('/upload/:assetType', auth_1.authenticate, (0, auth_1.requireRoles)('SUPER_ADMIN', 'ADMIN'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const field = String(req.params.assetType) === 'signature' ? 'signatureUrl' : 'logoUrl';
+    await ensureSettings();
+    const updated = await prisma_1.prisma.businessSettings.update({
+        where: { id: 'default' },
+        data: { [field]: null },
+    });
+    res.json({ settings: updated });
 }));
 exports.default = router;

@@ -34,9 +34,31 @@ export interface BusinessSettingsData {
 }
 
 export interface DateFilterState {
-  preset: 'all' | 'today' | 'week' | 'month' | 'quarter' | 'fy' | 'custom';
+  preset: 'all' | 'today' | 'week' | 'month' | 'quarter' | 'fy' | 'day' | 'specific_month' | 'specific_year' | 'custom';
   from: string;
   to: string;
+  day: string;
+  month: string;
+  year: string;
+}
+
+export function buildDateQueryParams(dateFilter: DateFilterState): URLSearchParams {
+  const params = new URLSearchParams();
+  if (dateFilter.preset === 'day' && dateFilter.day) {
+    params.set('day', dateFilter.day);
+  } else if (dateFilter.preset === 'specific_month' && dateFilter.month) {
+    params.set('month', dateFilter.month);
+    params.set('year', dateFilter.year || String(new Date().getFullYear()));
+  } else if (dateFilter.preset === 'specific_year' && dateFilter.year) {
+    params.set('year', dateFilter.year);
+  } else if (dateFilter.preset === 'custom' && dateFilter.from && dateFilter.to) {
+    params.set('preset', 'custom');
+    params.set('from', dateFilter.from);
+    params.set('to', dateFilter.to);
+  } else if (dateFilter.preset !== 'all') {
+    params.set('preset', dateFilter.preset);
+  }
+  return params;
 }
 
 interface ToastItem {
@@ -74,6 +96,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     preset: 'all',
     from: '',
     to: '',
+    day: new Date().toISOString().slice(0, 10),
+    month: String(new Date().getMonth() + 1),
+    year: String(new Date().getFullYear()),
   });
 
   useEffect(() => {

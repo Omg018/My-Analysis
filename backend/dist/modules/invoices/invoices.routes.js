@@ -46,7 +46,9 @@ const invoiceSchema = zod_1.z.object({
     items: zod_1.z.array(invoiceItemSchema).min(1),
 });
 router.get('/', auth_1.authenticate, (0, auth_1.requirePermission)('invoices'), (0, errorHandler_1.asyncHandler)(async (req, res) => {
-    const { status, invoiceType, clientId, search, overdueOnly } = req.query;
+    const { status, invoiceType, clientId, search, overdueOnly, preset, from, to, day, month, year } = req.query;
+    const settings = await (0, settings_routes_1.ensureSettings)();
+    const { startDate, endDate } = (0, money_1.resolveDateRange)(preset, from, to, settings.financialYearStartMonth, day, month, year);
     const now = new Date();
     const invoices = await prisma_1.prisma.invoice.findMany({
         where: {
@@ -54,6 +56,9 @@ router.get('/', auth_1.authenticate, (0, auth_1.requirePermission)('invoices'), 
             ...(status ? { status } : {}),
             ...(invoiceType ? { invoiceType } : {}),
             ...(clientId ? { clientId } : {}),
+            ...(startDate || endDate
+                ? { issueDate: { ...(startDate ? { gte: startDate } : {}), ...(endDate ? { lte: endDate } : {}) } }
+                : {}),
             ...(overdueOnly === 'true'
                 ? {
                     dueDate: { lt: now },

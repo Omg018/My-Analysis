@@ -14,13 +14,16 @@ router.get(
   authenticate,
   requirePermission('dashboard'),
   asyncHandler(async (req, res) => {
-    const { preset = 'all', from, to } = req.query as Record<string, string | undefined>;
+    const { preset = 'all', from, to, day, month, year } = req.query as Record<string, string | undefined>;
     const settings = await ensureSettings();
     const { startDate, endDate } = resolveDateRange(
       preset,
       from,
       to,
-      settings.financialYearStartMonth
+      settings.financialYearStartMonth,
+      day,
+      month,
+      year
     );
 
     const inRange = (date: Date) => {
@@ -173,6 +176,7 @@ router.get(
       toDecimal(0)
     );
     const netProfit = roundMoney(invoicedRevenue.minus(totalExpenses));
+    const remainingCash = roundMoney(cashRevenue.minus(totalExpenses));
 
     // MRR
     let mrr = toDecimal(0);
@@ -385,6 +389,7 @@ router.get(
         invoicedRevenue: roundMoney(invoicedRevenue).toNumber(),
         totalOutstandingPayments: roundMoney(totalOutstandingPayments).toNumber(),
         totalExpenses: roundMoney(totalExpenses).toNumber(),
+        remainingCash: remainingCash.toNumber(),
         netProfit: netProfit.toNumber(),
         mrr: roundMoney(mrr).toNumber(),
         totalQuotations,
