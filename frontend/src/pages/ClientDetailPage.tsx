@@ -74,6 +74,41 @@ export function ClientDetailPage() {
     };
   }, [client?.id, client?.googleMapsUrl, client?.latitude, client?.longitude, settings?.googleMapsUrl, settings?.latitude, settings?.longitude, settings?.address]);
 
+  const officeStored = (settings?.googleMapsUrl || '').trim();
+  const officeAddressOnly = [settings?.address, settings?.city, settings?.state, settings?.country].filter(Boolean).join(', ');
+  const officeExactCoords =
+    parseCoordsPair(officeStored) ||
+    (settings?.latitude != null && settings?.longitude != null
+      ? { lat: Number(settings.latitude), lng: Number(settings.longitude) }
+      : null);
+  const officeCoords = officeExactCoords || geocodedOffice;
+
+  useEffect(() => {
+    const onMsg = async (ev: MessageEvent) => {
+      if (ev.data?.type === 'OL_CLIENT_PIN' && id) {
+        const lat = Number(ev.data.lat);
+        const lng = Number(ev.data.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const url = `https://maps.google.com/?q=${lat},${lng}`;
+        const nextDist = officeCoords ? Number(haversineKm(officeCoords, { lat, lng }).toFixed(1)) : undefined;
+        await apiRequest(`/clients/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            googleMapsUrl: url,
+            latitude: lat,
+            longitude: lng,
+            ...(nextDist !== undefined ? { distanceKm: nextDist } : {}),
+          }),
+        });
+        setMapLink(url);
+        notify(`Saved exact map pin (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+        load();
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [id, officeCoords?.lat, officeCoords?.lng]);
+
   if (!client) return <div className="py-12 text-center text-sm text-slate-400">Loading client profile...</div>;
 
   const addressQuery = [client.fullAddress, client.area, client.city, client.state, client.country].filter(Boolean).join(', ');
@@ -91,15 +126,7 @@ export function ClientDetailPage() {
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
   const mapEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&t=&z=16&ie=UTF8&iwloc=&output=embed`;
 
-  const officeStored = (settings?.googleMapsUrl || '').trim();
-  const officeAddressOnly = [settings?.address, settings?.city, settings?.state, settings?.country].filter(Boolean).join(', ');
-  const officeExactCoords =
-    parseCoordsPair(officeStored) ||
-    (settings?.latitude != null && settings?.longitude != null
-      ? { lat: Number(settings.latitude), lng: Number(settings.longitude) }
-      : null);
   const clientExactCoords = parseCoordsPair(savedCoords || storedLocation);
-  const officeCoords = officeExactCoords || geocodedOffice;
   const clientCoords = clientExactCoords || geocodedClient;
   const officeQuery =
     (officeExactCoords ? `${officeExactCoords.lat},${officeExactCoords.lng}` : '') ||
@@ -155,32 +182,6 @@ export function ClientDetailPage() {
     );
     load();
   };
-
-  useEffect(() => {
-    const onMsg = async (ev: MessageEvent) => {
-      if (ev.data?.type === 'OL_CLIENT_PIN' && id) {
-        const lat = Number(ev.data.lat);
-        const lng = Number(ev.data.lng);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-        const url = `https://maps.google.com/?q=${lat},${lng}`;
-        const nextDist = officeCoords ? Number(haversineKm(officeCoords, { lat, lng }).toFixed(1)) : undefined;
-        await apiRequest(`/clients/${id}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            googleMapsUrl: url,
-            latitude: lat,
-            longitude: lng,
-            ...(nextDist !== undefined ? { distanceKm: nextDist } : {}),
-          }),
-        });
-        setMapLink(url);
-        notify(`Saved exact map pin (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
-        load();
-      }
-    };
-    window.addEventListener('message', onMsg);
-    return () => window.removeEventListener('message', onMsg);
-  }, [id, officeCoords?.lat, officeCoords?.lng]);
 
   const handleAddInteraction = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -109,7 +109,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const visibleNav = NAV_ITEMS.filter((item) => !item.perm || hasPermission(item.perm));
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-navy-950 text-slate-900 dark:text-slate-100">
+    <div className="h-screen overflow-hidden print:h-auto print:overflow-visible flex bg-slate-50 dark:bg-navy-950 text-slate-900 dark:text-slate-100">
       {/* Mobile Sidebar Backdrop */}
       {mobileOpen && (
         <div
@@ -120,11 +120,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-navy-900 text-slate-200 flex flex-col border-r border-navy-800 transform transition-transform duration-200 no-print ${
+        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 shrink-0 h-full bg-navy-900 text-slate-200 flex flex-col border-r border-navy-800 transform transition-transform duration-200 no-print ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="h-16 px-5 flex items-center justify-between border-b border-navy-800">
+        <div className="h-16 px-5 shrink-0 flex items-center justify-between border-b border-navy-800">
           <Link to="/" className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white shadow-md">
               OL
@@ -167,7 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-4 border-t border-navy-800 text-xs">
+        <div className="p-4 shrink-0 border-t border-navy-800 text-xs">
           <div className="flex items-center justify-between">
             <div className="truncate pr-2">
               <p className="font-semibold text-white truncate">{user?.fullName}</p>
@@ -185,9 +185,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden print:h-auto print:overflow-visible">
         {/* Topbar */}
-        <header className="h-16 bg-white dark:bg-navy-900 border-b border-slate-200 dark:border-navy-800 px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 no-print">
+        <header className="h-16 shrink-0 bg-white dark:bg-navy-900 border-b border-slate-200 dark:border-navy-800 px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 no-print">
           <div className="flex items-center gap-3 flex-1 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
@@ -455,7 +455,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
+        <main className="flex-1 p-4 lg:p-6 overflow-y-auto print:overflow-visible">
           <div key={dataVersion}>{children}</div>
         </main>
       </div>
