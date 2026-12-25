@@ -39,7 +39,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
+import com.omniverselogix.app.OmniverseApp
+import com.omniverselogix.app.data.LeadDraft
 import com.omniverselogix.app.data.OmniverseApi
+import com.omniverselogix.app.data.ParsedSharedMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,10 +59,34 @@ fun NativeToolsScreen(
     onClientSaved: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val leadSyncManager = remember { (context.applicationContext as OmniverseApp).leadSyncManager }
+    val drafts by leadSyncManager.draftStore.drafts.collectAsState()
     var selectedTool by remember(initialTool) { mutableStateOf(initialTool) }
+    var showQuickLead by remember { mutableStateOf(false) }
+    var showDrafts by remember { mutableStateOf(false) }
+    var editingDraft by remember { mutableStateOf<LeadDraft?>(null) }
 
     Column(modifier = modifier.fillMaxSize().padding(12.dp)) {
-        Text("Field & Quick Tools", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Field & Quick Tools", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (drafts.isNotEmpty()) {
+                    OutlinedButton(onClick = { showDrafts = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text("Drafts (${drafts.size})", fontSize = 11.sp)
+                    }
+                }
+                Button(onClick = { showQuickLead = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                    Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Quick Lead", fontSize = 11.sp)
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
 
         Row(
@@ -88,6 +115,32 @@ fun NativeToolsScreen(
             "scan" -> QrBarcodeScannerTool(api = api, onSaved = onClientSaved)
             "whatsapp" -> WhatsAppSenderTool(api = api)
         }
+    }
+
+    if (showQuickLead || editingDraft != null) {
+        QuickShopLeadDialog(
+            syncManager = leadSyncManager,
+            initialSharedMap = if (editingDraft == null) ParsedSharedMap() else null,
+            existingDraft = editingDraft,
+            onDismiss = {
+                showQuickLead = false
+                editingDraft = null
+            },
+            onSavedToWebsite = { onClientSaved() }
+        )
+    }
+
+    if (showDrafts) {
+        LeadDraftsListDialog(
+            syncManager = leadSyncManager,
+            drafts = drafts,
+            onEditDraft = { d ->
+                showDrafts = false
+                editingDraft = d
+            },
+            onSyncedAny = { onClientSaved() },
+            onDismiss = { showDrafts = false }
+        )
     }
 }
 

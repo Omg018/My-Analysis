@@ -6,6 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.omniverselogix.app.data.LeadSyncManager
 import com.omniverselogix.app.data.OmniverseApi
 import com.omniverselogix.app.data.SecurePrefs
 import com.omniverselogix.app.notifications.NotificationHelper
@@ -25,6 +26,11 @@ class SyncWorker(
         if (prefs.token.isNullOrBlank()) {
             return Result.success()
         }
+
+        // Auto-upload any offline shop lead drafts first
+        try {
+            LeadSyncManager(applicationContext).syncAllPendingDrafts(showNotifications = true)
+        } catch (_: Exception) {}
 
         val api = OmniverseApi(prefs)
         val dash = api.getDashboard()

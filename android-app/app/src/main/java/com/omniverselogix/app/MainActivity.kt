@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -21,7 +22,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import com.omniverselogix.app.ai.AiCopilotController
+import com.omniverselogix.app.data.LeadDraft
+import com.omniverselogix.app.data.LeadSyncManager
+import com.omniverselogix.app.data.MapShareParser
 import com.omniverselogix.app.data.OmniverseApi
+import com.omniverselogix.app.data.ParsedSharedMap
 import com.omniverselogix.app.data.SecurePrefs
 import com.omniverselogix.app.ui.*
 import kotlinx.coroutines.launch
@@ -31,13 +36,16 @@ class MainActivity : FragmentActivity() {
     private var targetToolState by mutableStateOf("map")
     private var targetRouteState by mutableStateOf("/reports")
     private var startVoiceState by mutableStateOf(false)
+    private var sharedLeadState by mutableStateOf<ParsedSharedMap?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         handleIntent(intent)
 
-        val copilot = (application as OmniverseApp).copilot
+        val app = application as OmniverseApp
+        val copilot = app.copilot
+        val leadSyncManager = app.leadSyncManager
         val prefs = copilot.prefs
         val api = copilot.api
 
@@ -47,11 +55,14 @@ class MainActivity : FragmentActivity() {
                 prefs = prefs,
                 api = api,
                 copilot = copilot,
+                leadSyncManager = leadSyncManager,
                 selectedTab = targetTabState,
                 onTabChange = { targetTabState = it; startVoiceState = false },
                 initialTool = targetToolState,
                 initialRoute = targetRouteState,
-                startVoice = startVoiceState
+                startVoice = startVoiceState,
+                sharedLead = sharedLeadState,
+                onClearSharedLead = { sharedLeadState = null }
             )
         }
     }
@@ -64,6 +75,21 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
+        val action = intent.action
+        if (action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+            val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+            if (!sharedText.isNullOrBlank()) {
+                sharedLeadState = MapShareParser.parseSharedText(sharedText, sharedSubject, null)
+                intent.action = null
+            }
+            return
+        }
+        if (action == Intent.ACTION_VIEW && intent.data?.scheme == "geo") {
+            sharedLeadState = MapShareParser.parseSharedText(null, null, intent.dataString)
+            intent.action = null
+            return
+        }
         intent.getStringExtra("target_tab")?.let { targetTabState = it }
         intent.getStringExtra("target_tool")?.let {
             if (it == "voice") {
@@ -82,17 +108,23 @@ fun OmniverseRootApp(
     prefs: SecurePrefs,
     api: OmniverseApi,
     copilot: AiCopilotController,
+    leadSyncManager: LeadSyncManager,
     selectedTab: String,
     onTabChange: (String) -> Unit,
     initialTool: String,
     initialRoute: String,
-    startVoice: Boolean
+    startVoice: Boolean,
+    sharedLead: ParsedSharedMap?,
+    onClearSharedLead: () -> Unit
 ) {
     val webHolder = remember { WebViewHolder() }
     val scope = rememberCoroutineScope()
     val config = LocalConfiguration.current
     val isTabletOrLandscape = config.screenWidthDp >= 600
     val webRefreshTick by copilot.webRefreshTick.collectAsState()
+    val pendingDrafts by leadSyncManager.draftStore.drafts.collectAsState()
+    var showDraftsDialog by remember { mutableStateOf(false) }
+    var editingDraft by remember { mutableStateOf<LeadDraft?>(null) }
 
     LaunchedEffect(webRefreshTick) {
         if (webRefreshTick > 0) {
@@ -106,7 +138,7 @@ fun OmniverseRootApp(
     var lockError by remember { mutableStateOf<String?>(null) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
-    // Trigger Biometric Prompt automatically when locked
+    // Trigger Biometric Prompt automatically when locked & auto-sync pending lead drafts once unlocked
     LaunchedEffect(isUnlocked) {
         if (!isUnlocked) {
             BiometricHelper.authenticate(
@@ -123,6 +155,12 @@ fun OmniverseRootApp(
                 },
                 onError = { lockError = it }
             )
+        } else {
+            val synced = leadSyncManager.syncAllPendingDrafts(showNotifications = false)
+            if (synced > 0) {
+                Toast.makeText(activity, "Auto-added $synced saved shop lead(s) to website!", Toast.LENGTH_LONG).show()
+                webHolder.reload()
+            }
         }
     }
 
@@ -253,40 +291,98 @@ fun OmniverseRootApp(
                     }
                 }
 
-                if (isTabletOrLandscape) {
-                    // Tablet / Landscape Adaptive NavigationRail
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        NavigationRail(containerColor = Color(0xFF0B1426)) {
-                            Spacer(Modifier.height(8.dp))
-                            navItems.forEach { (key, label, icon) ->
-                                NavigationRailItem(
-                                    selected = selectedTab == key,
-                                    onClick = { onTabChange(key) },
-                                    icon = { Icon(icon, contentDescription = label) },
-                                    label = { Text(label, fontSize = 10.sp) }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (pendingDrafts.isNotEmpty()) {
+                        Surface(
+                            color = Color(0xFF92400E),
+                            modifier = Modifier.fillMaxWidth().clickable { showDraftsDialog = true }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${pendingDrafts.size} shop lead draft(s) queued — tap to view or sync",
+                                    color = Color(0xFFFEF3C7),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Text("Drafts", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
-                        contentBox(Modifier.weight(1f))
                     }
-                } else {
-                    // Phone Portrait Bottom NavigationBar
-                    Scaffold(
-                        bottomBar = {
-                            NavigationBar(containerColor = Color(0xFF0B1426)) {
-                                navItems.forEach { (key, label, icon) ->
-                                    NavigationBarItem(
-                                        selected = selectedTab == key,
-                                        onClick = { onTabChange(key) },
-                                        icon = { Icon(icon, contentDescription = label) },
-                                        label = { Text(label, fontSize = 10.sp) }
-                                    )
+
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (isTabletOrLandscape) {
+                            // Tablet / Landscape Adaptive NavigationRail
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                NavigationRail(containerColor = Color(0xFF0B1426)) {
+                                    Spacer(Modifier.height(8.dp))
+                                    navItems.forEach { (key, label, icon) ->
+                                        NavigationRailItem(
+                                            selected = selectedTab == key,
+                                            onClick = { onTabChange(key) },
+                                            icon = { Icon(icon, contentDescription = label) },
+                                            label = { Text(label, fontSize = 10.sp) }
+                                        )
+                                    }
                                 }
+                                contentBox(Modifier.weight(1f))
+                            }
+                        } else {
+                            // Phone Portrait Bottom NavigationBar
+                            Scaffold(
+                                bottomBar = {
+                                    NavigationBar(containerColor = Color(0xFF0B1426)) {
+                                        navItems.forEach { (key, label, icon) ->
+                                            NavigationBarItem(
+                                                selected = selectedTab == key,
+                                                onClick = { onTabChange(key) },
+                                                icon = { Icon(icon, contentDescription = label) },
+                                                label = { Text(label, fontSize = 10.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            ) { innerPadding ->
+                                contentBox(Modifier.padding(innerPadding))
                             }
                         }
-                    ) { innerPadding ->
-                        contentBox(Modifier.padding(innerPadding))
                     }
+                }
+
+                // Quick Shop Lead modal shown immediately when a location is shared from Google Maps (or editing a draft)
+                if (sharedLead != null || editingDraft != null) {
+                    QuickShopLeadDialog(
+                        syncManager = leadSyncManager,
+                        initialSharedMap = if (editingDraft == null) sharedLead else null,
+                        existingDraft = editingDraft,
+                        onDismiss = {
+                            if (editingDraft != null) editingDraft = null else onClearSharedLead()
+                        },
+                        onSavedToWebsite = { createdId ->
+                            webHolder.reload()
+                            if (!createdId.isNullOrBlank()) {
+                                onTabChange("web")
+                                webHolder.navigateRoute("/clients/$createdId")
+                            }
+                        }
+                    )
+                }
+
+                if (showDraftsDialog) {
+                    LeadDraftsListDialog(
+                        syncManager = leadSyncManager,
+                        drafts = pendingDrafts,
+                        onEditDraft = { d ->
+                            showDraftsDialog = false
+                            editingDraft = d
+                        },
+                        onSyncedAny = { webHolder.reload() },
+                        onDismiss = { showDraftsDialog = false }
+                    )
                 }
             }
         }
