@@ -1,5 +1,6 @@
 package com.omniverselogix.app.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.omniverselogix.app.data.CurrentLocationHelper
 import com.omniverselogix.app.data.LeadDraft
 import com.omniverselogix.app.data.LeadSyncManager
 import com.omniverselogix.app.data.ParsedSharedMap
@@ -65,6 +67,7 @@ fun QuickShopLeadDialog(
     syncManager: LeadSyncManager,
     initialSharedMap: ParsedSharedMap? = null,
     existingDraft: LeadDraft? = null,
+    autoDetectLocation: Boolean = false,
     onDismiss: () -> Unit,
     onSavedToWebsite: (createdClientId: String?) -> Unit
 ) {
@@ -104,13 +107,60 @@ fun QuickShopLeadDialog(
     var resolvedPin by remember(baseDraft.id) { mutableStateOf(baseDraft.pinCode) }
 
     var resolvingLocation by remember(baseDraft.id) { mutableStateOf(false) }
+    var locationStatusNote by remember(baseDraft.id) { mutableStateOf("") }
     var catMenuOpen by remember { mutableStateOf(false) }
     var catSearch by remember { mutableStateOf("") }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
 
-    // Auto-resolve shortened Google Maps link (maps.app.goo.gl) + reverse geocode address in background
-    LaunchedEffect(baseDraft.id) {
+    fun detectLivePosition() {
+        scope.launch {
+            resolvingLocation = true
+            locationStatusNote = "Detecting where you are via GPS..."
+            val loc = CurrentLocationHelper.detectCurrentLocation(context)
+            if (loc != null) {
+                val url = "https://maps.google.com/?q=${loc.latitude},${loc.longitude}"
+                resolvedLat = loc.latitude
+                resolvedLng = loc.longitude
+                resolvedMapUrl = url
+                val enriched = syncManager.enrichDraftLocation(
+                    baseDraft.copy(
+                        googleMapsUrl = url,
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
+                        fullAddress = "",
+                        city = "",
+                        state = "",
+                        pinCode = ""
+                    )
+                )
+                resolvedAddress = enriched.fullAddress
+                resolvedCity = enriched.city
+                resolvedState = enriched.state
+                resolvedCountry = enriched.country
+                resolvedPin = enriched.pinCode
+                locationStatusNote = ""
+            } else {
+                locationStatusNote = "Could not detect GPS (turn on Location or tap Retry)"
+            }
+            resolvingLocation = false
+        }
+    }
+
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            detectLivePosition()
+        } else {
+            locationStatusNote = "Location permission denied — you can still type details or save draft."
+        }
+    }
+
+    // Auto-resolve shortened Google Maps link OR auto-detect current GPS position when opened from Tools
+    LaunchedEffect(baseDraft.id, autoDetectLocation) {
         if (resolvedMapUrl.isNotBlank() || (resolvedLat != null && resolvedLng != null)) {
             resolvingLocation = true
             val enriched = syncManager.enrichDraftLocation(baseDraft)
@@ -123,6 +173,17 @@ fun QuickShopLeadDialog(
             if (enriched.country.isNotBlank()) resolvedCountry = enriched.country
             if (enriched.pinCode.isNotBlank()) resolvedPin = enriched.pinCode
             resolvingLocation = false
+        } else if (autoDetectLocation) {
+            if (CurrentLocationHelper.hasPermission(context)) {
+                detectLivePosition()
+            } else {
+                locationPermLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            }
         }
     }
 
@@ -194,7 +255,7 @@ fun QuickShopLeadDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Shared Map Location Card
+                    // Shared / Detected Map Location Card
                     Surface(
                         color = Color(0xFF13223D),
                         shape = RoundedCornerShape(10.dp),
@@ -208,7 +269,11 @@ fun QuickShopLeadDialog(
                             Icon(Icons.Default.LocationOn, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(20.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 if (resolvingLocation) {
-                                    Text("Resolving exact map coordinates & address...", fontSize = 11.sp, color = Color(0xFF93C5FD))
+                                    Text(
+                                        locationStatusNote.ifBlank { "Resolving exact map coordinates & address..." },
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF93C5FD)
+                                    )
                                 } else if (resolvedLat != null && resolvedLng != null) {
                                     Text(
                                         text = "Pin: ${"%.5f".format(resolvedLat)}, ${"%.5f".format(resolvedLng)}${if (resolvedCity.isNotBlank()) " • $resolvedCity" else ""}",
@@ -218,9 +283,11 @@ fun QuickShopLeadDialog(
                                     )
                                 } else {
                                     Text(
-                                        text = resolvedMapUrl.ifBlank { "No map link attached (optional)" },
+                                        text = locationStatusNote.ifBlank {
+                                            resolvedMapUrl.ifBlank { "Tap GPS button on right to detect where you are" }
+                                        },
                                         fontSize = 11.sp,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         color = Color(0xFFBFDBFE)
                                     )
@@ -228,6 +295,23 @@ fun QuickShopLeadDialog(
                                 if (resolvedAddress.isNotBlank()) {
                                     Text(resolvedAddress, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color(0xFFCBD5E1))
                                 }
+                            }
+                            IconButton(
+                                enabled = !resolvingLocation,
+                                onClick = {
+                                    if (CurrentLocationHelper.hasPermission(context)) {
+                                        detectLivePosition()
+                                    } else {
+                                        locationPermLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        )
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.MyLocation, contentDescription = "Detect Current Location", tint = Color(0xFF60A5FA))
                             }
                         }
                     }

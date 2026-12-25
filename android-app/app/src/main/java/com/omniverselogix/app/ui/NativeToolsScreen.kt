@@ -40,6 +40,7 @@ import androidx.core.content.FileProvider
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.omniverselogix.app.OmniverseApp
+import com.omniverselogix.app.data.CurrentLocationHelper
 import com.omniverselogix.app.data.LeadDraft
 import com.omniverselogix.app.data.OmniverseApi
 import com.omniverselogix.app.data.ParsedSharedMap
@@ -64,6 +65,8 @@ fun NativeToolsScreen(
     val drafts by leadSyncManager.draftStore.drafts.collectAsState()
     var selectedTool by remember(initialTool) { mutableStateOf(initialTool) }
     var showQuickLead by remember { mutableStateOf(false) }
+    var quickLeadCustomMap by remember { mutableStateOf<ParsedSharedMap?>(null) }
+    var quickLeadAutoDetect by remember { mutableStateOf(true) }
     var showDrafts by remember { mutableStateOf(false) }
     var editingDraft by remember { mutableStateOf<LeadDraft?>(null) }
 
@@ -80,10 +83,17 @@ fun NativeToolsScreen(
                         Text("Drafts (${drafts.size})", fontSize = 11.sp)
                     }
                 }
-                Button(onClick = { showQuickLead = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                    Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(15.dp))
+                Button(
+                    onClick = {
+                        quickLeadCustomMap = null
+                        quickLeadAutoDetect = true
+                        showQuickLead = true
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Quick Lead", fontSize = 11.sp)
+                    Text("Lead Here", fontSize = 11.sp)
                 }
             }
         }
@@ -110,7 +120,20 @@ fun NativeToolsScreen(
         Spacer(Modifier.height(10.dp))
 
         when (selectedTool) {
-            "map" -> MapFastPinTool(api = api, onSaved = onClientSaved)
+            "map" -> MapFastPinTool(
+                api = api,
+                onSaved = onClientSaved,
+                onQuickLeadFromPin = { lat, lng, addr ->
+                    quickLeadCustomMap = ParsedSharedMap(
+                        mapUrl = "https://maps.google.com/?q=$lat,$lng",
+                        latitude = lat,
+                        longitude = lng,
+                        addressHint = addr
+                    )
+                    quickLeadAutoDetect = false
+                    showQuickLead = true
+                }
+            )
             "photo" -> PhotoUploadTool(api = api)
             "scan" -> QrBarcodeScannerTool(api = api, onSaved = onClientSaved)
             "whatsapp" -> WhatsAppSenderTool(api = api)
@@ -120,8 +143,9 @@ fun NativeToolsScreen(
     if (showQuickLead || editingDraft != null) {
         QuickShopLeadDialog(
             syncManager = leadSyncManager,
-            initialSharedMap = if (editingDraft == null) ParsedSharedMap() else null,
+            initialSharedMap = if (editingDraft == null) quickLeadCustomMap else null,
             existingDraft = editingDraft,
+            autoDetectLocation = if (editingDraft == null) quickLeadAutoDetect else false,
             onDismiss = {
                 showQuickLead = false
                 editingDraft = null
@@ -146,7 +170,11 @@ fun NativeToolsScreen(
 
 @SuppressLint("SetJavaScriptEnabled", "MissingPermission")
 @Composable
-fun MapFastPinTool(api: OmniverseApi, onSaved: () -> Unit) {
+fun MapFastPinTool(
+    api: OmniverseApi,
+    onSaved: () -> Unit,
+    onQuickLeadFromPin: (Double, Double, String) -> Unit = { _, _, _ -> }
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var lat by remember { mutableDoubleStateOf(12.9716) } // Bengaluru HQ default
@@ -210,19 +238,19 @@ fun MapFastPinTool(api: OmniverseApi, onSaved: () -> Unit) {
     }
 
     fun lockGps() {
-        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!hasFine) return
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-        if (loc != null) {
-            lat = loc.latitude
-            lng = loc.longitude
-            syncMapPin(lat, lng)
-            reverseGeocode(lat, lng)
-            statusMsg = "GPS locked: ${"%.5f".format(lat)}, ${"%.5f".format(lng)}"
-        } else {
-            statusMsg = "GPS signal pending — tap anywhere on the map to pin-point manually."
+        if (!CurrentLocationHelper.hasPermission(context)) return
+        scope.launch {
+            statusMsg = "Detecting live GPS location..."
+            val loc = CurrentLocationHelper.detectCurrentLocation(context)
+            if (loc != null) {
+                lat = loc.latitude
+                lng = loc.longitude
+                syncMapPin(lat, lng)
+                reverseGeocode(lat, lng)
+                statusMsg = "Location detected: ${"%.5f".format(lat)}, ${"%.5f".format(lng)}"
+            } else {
+                statusMsg = "Could not detect GPS — enable Location Services or tap map manually."
+            }
         }
     }
 
@@ -230,22 +258,40 @@ fun MapFastPinTool(api: OmniverseApi, onSaved: () -> Unit) {
         lockGps()
     }
 
+    // Automatically detect current location when opening the Map Pin tool
+    LaunchedEffect(Unit) {
+        if (CurrentLocationHelper.hasPermission(context)) {
+            lockGps()
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = {
                 permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }) {
                 Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("GPS Lock", fontSize = 12.sp)
+                Spacer(Modifier.width(4.dp))
+                Text("My GPS", fontSize = 11.sp)
+            }
+            Button(
+                onClick = {
+                    val hint = if (addressText.startsWith("Tap map")) "" else addressText
+                    onQuickLeadFromPin(lat, lng, hint)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
+            ) {
+                Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Add Lead Here", fontSize = 11.sp)
             }
             OutlinedButton(onClick = {
                 val uri = Uri.parse("geo:$lat,$lng?q=$lat,$lng(${Uri.encode(shopName.ifBlank { "Pinned Client" })})")
                 context.startActivity(Intent(Intent.ACTION_VIEW, uri))
             }) {
                 Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Open Maps", fontSize = 12.sp)
+                Spacer(Modifier.width(4.dp))
+                Text("Maps", fontSize = 11.sp)
             }
         }
 
