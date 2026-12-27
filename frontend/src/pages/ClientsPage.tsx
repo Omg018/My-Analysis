@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Eye, CheckCircle2, Trash2, Pencil } from 'lucide-react';
+import { Plus, Eye, CheckCircle2, Trash2, Pencil, MessageCircle, CalendarCheck, Phone } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useApp, buildDateQueryParams } from '../context/AppContext';
 import { DataTable, ColumnDef } from '../components/ui/DataTable';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { SearchableSelect } from '../components/ui/SearchableSelect';
+import { WhatsAppFollowUpModal, QuickFollowUpTrackerModal, FollowUpClientTarget } from '../components/crm/WhatsAppFollowUpModal';
 import { resolveMapInput, parseCoordsPair, haversineKm } from '../utils/mapCoords';
 import { reverseGeocode } from '../utils/geocode';
 
@@ -16,6 +17,7 @@ export interface ClientRow {
   companyName: string;
   ownerName?: string;
   primaryMobile: string;
+  whatsappNumber?: string | null;
   email?: string;
   city?: string;
   state?: string;
@@ -30,9 +32,25 @@ export interface ClientRow {
   isLead: boolean;
   status: string;
   leadSource: string;
+  notes?: string | null;
   creditLimit: number;
   totalBilled: number;
   outstandingBalance: number;
+  lastFollowedAt?: string | null;
+  interactionCount?: number;
+  interactions?: {
+    id: string;
+    type: string;
+    subject: string;
+    outcome?: string | null;
+    interactionDate: string;
+  }[];
+  followUps?: {
+    id: string;
+    title: string;
+    dueDate: string;
+    priority: string;
+  }[];
   assignedSalesperson?: { id: string; fullName: string } | null;
 }
 
@@ -55,7 +73,15 @@ const STATUSES = [
   'LOST', 'FOLLOW_UP_REQUIRED',
 ];
 
-export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
+export function ClientsPage({
+  leadsOnly = false,
+  refreshKey = 0,
+  onFollowUpLogged,
+}: {
+  leadsOnly?: boolean;
+  refreshKey?: number;
+  onFollowUpLogged?: () => void;
+}) {
   const { dateFilter, formatMoney, notify, settings } = useApp();
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [employees, setEmployees] = useState<{ id: string; fullName: string }[]>([]);
@@ -65,6 +91,8 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
   const [catFilter, setCatFilter] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [waTarget, setWaTarget] = useState<FollowUpClientTarget | null>(null);
+  const [trackTarget, setTrackTarget] = useState<FollowUpClientTarget | null>(null);
 
   const makeBlankForm = () => ({
     companyName: '',
@@ -121,7 +149,7 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
 
   useEffect(() => {
     loadData();
-  }, [leadsOnly, statusFilter, catFilter, dateFilter]);
+  }, [leadsOnly, statusFilter, catFilter, dateFilter, refreshKey]);
 
   useEffect(() => {
     apiRequest<{ id: string; fullName: string }[]>('/employees').then(setEmployees).catch(() => {});
@@ -333,6 +361,35 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
       csvValue: (r) => r.status,
     },
     {
+      key: 'followUpTracking',
+      header: 'Followed / Next Due',
+      render: (r) => {
+        const lastDate = r.lastFollowedAt ? new Date(r.lastFollowedAt) : null;
+        const nextDue = r.followUps?.[0]?.dueDate ? new Date(r.followUps[0].dueDate) : null;
+        const isOverdue = nextDue ? nextDue < new Date(new Date().setHours(0, 0, 0, 0)) : false;
+        return (
+          <div className="text-[11px] space-y-0.5">
+            {lastDate ? (
+              <p className="font-medium text-emerald-700 dark:text-emerald-400">
+                Followed: {lastDate.toLocaleDateString('en-IN')}
+                {r.interactionCount ? ` (${r.interactionCount}x)` : ''}
+              </p>
+            ) : (
+              <p className="text-slate-400">Not followed yet</p>
+            )}
+            {nextDue && (
+              <p className={isOverdue ? 'text-red-600 font-semibold' : 'text-slate-500'}>
+                {isOverdue ? 'Overdue: ' : 'Next: '}
+                {nextDue.toLocaleDateString('en-IN')}
+              </p>
+            )}
+          </div>
+        );
+      },
+      sortValue: (r) => r.lastFollowedAt || '',
+      csvValue: (r) => (r.lastFollowedAt ? new Date(r.lastFollowedAt).toLocaleDateString('en-IN') : ''),
+    },
+    {
       key: 'outstanding',
       header: 'Outstanding',
       align: 'right',
@@ -400,7 +457,30 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
         }
         exportFilename={leadsOnly ? 'omniverse-leads' : 'omniverse-clients'}
         actions={(r) => (
-          <div className="inline-flex items-center gap-1.5">
+          <div className="inline-flex items-center gap-1">
+            <button
+              onClick={() => setWaTarget(r)}
+              title="Send WhatsApp Follow-up (Are you interested? / Templates)"
+              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30"
+            >
+              <MessageCircle className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setTrackTarget(r)}
+              title="Track Follow-up Date & History"
+              className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-900/30"
+            >
+              <CalendarCheck className="w-4 h-4" />
+            </button>
+            {r.primaryMobile && (
+              <a
+                href={`tel:${r.primaryMobile}`}
+                title={`Call ${r.primaryMobile}`}
+                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 dark:hover:bg-navy-800"
+              >
+                <Phone className="w-4 h-4" />
+              </a>
+            )}
             {r.isLead && (
               <button
                 onClick={() => handleConvert(r.id)}
@@ -553,6 +633,24 @@ export function ClientsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
           </div>
         </form>
       </Modal>
+
+      <WhatsAppFollowUpModal
+        target={waTarget}
+        onClose={() => setWaTarget(null)}
+        onLogged={() => {
+          loadData();
+          onFollowUpLogged?.();
+        }}
+      />
+
+      <QuickFollowUpTrackerModal
+        target={trackTarget}
+        onClose={() => setTrackTarget(null)}
+        onLogged={() => {
+          loadData();
+          onFollowUpLogged?.();
+        }}
+      />
     </div>
   );
 }

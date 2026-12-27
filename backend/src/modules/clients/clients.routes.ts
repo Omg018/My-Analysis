@@ -171,12 +171,24 @@ router.get(
           assignedSalesperson: { select: { id: true, fullName: true, employeeCode: true } },
           assignedDeveloper: { select: { id: true, fullName: true, employeeCode: true } },
           referralPartner: { select: { id: true, name: true, shopName: true } },
+          interactions: {
+            orderBy: { interactionDate: 'desc' },
+            take: 5,
+            select: { id: true, type: true, subject: true, outcome: true, interactionDate: true },
+          },
+          followUps: {
+            where: { status: 'PENDING' },
+            orderBy: { dueDate: 'asc' },
+            take: 3,
+            select: { id: true, title: true, dueDate: true, priority: true },
+          },
           _count: {
             select: {
               quotations: true,
               invoices: true,
               softwareAllocations: true,
               followUps: true,
+              interactions: true,
             },
           },
         },
@@ -213,6 +225,8 @@ router.get(
         totalBilled: Number(fin.billed.toFixed(2)),
         totalPaid: Number(fin.paid.toFixed(2)),
         outstandingBalance: Number(fin.outstanding.toFixed(2)),
+        lastFollowedAt: c.interactions?.[0]?.interactionDate || null,
+        interactionCount: c._count?.interactions || 0,
       };
     });
 
@@ -494,12 +508,18 @@ router.post(
       outcome: z.string().optional(),
       interactionDate: z.string().optional(),
       nextFollowUpDate: z.string().optional().nullable(),
+      clientStatus: z.enum(CLIENT_STATUSES).optional(),
+      completeFollowUpId: z.string().optional().nullable(),
     });
     const data = schema.parse(req.body);
+    const clientId = String(req.params.id);
+
+    const existingClient = await prisma.client.findUnique({ where: { id: clientId } });
+    if (!existingClient) throw new AppError('Client not found', 404);
 
     const interaction = await prisma.clientInteraction.create({
       data: {
-        clientId: String(req.params.id),
+        clientId,
         type: data.type,
         subject: data.subject,
         summary: data.summary,
@@ -510,16 +530,50 @@ router.post(
       },
     });
 
+    if (data.completeFollowUpId) {
+      await prisma.followUp.update({
+        where: { id: data.completeFollowUpId },
+        data: { status: 'COMPLETED', completedAt: new Date() },
+      }).catch(() => {});
+    }
+
     if (data.nextFollowUpDate) {
       await prisma.followUp.create({
         data: {
-          clientId: String(req.params.id),
+          clientId,
           createdById: req.user!.id,
           type: 'FOLLOW_UP',
           title: `Follow-up: ${data.subject}`,
           description: data.summary,
           dueDate: new Date(data.nextFollowUpDate),
         },
+      });
+    }
+
+    // Touch client.updatedAt and optionally update lead/client CRM status
+    if (data.clientStatus && data.clientStatus !== existingClient.status) {
+      const isConverted = data.clientStatus === 'CONVERTED_CUSTOMER';
+      await prisma.client.update({
+        where: { id: clientId },
+        data: {
+          status: data.clientStatus,
+          isLead: isConverted ? false : existingClient.isLead,
+          conversionDate: isConverted && !existingClient.conversionDate ? new Date() : existingClient.conversionDate,
+        },
+      });
+      await prisma.clientStatusHistory.create({
+        data: {
+          clientId,
+          fromStatus: existingClient.status,
+          toStatus: data.clientStatus,
+          note: `Logged via ${data.type}: ${data.subject}`,
+          changedById: req.user!.id,
+        },
+      });
+    } else {
+      await prisma.client.update({
+        where: { id: clientId },
+        data: { updatedAt: new Date() },
       });
     }
 
@@ -541,7 +595,24 @@ router.get(
       },
       orderBy: { dueDate: 'asc' },
       include: {
-        client: { select: { id: true, clientCode: true, companyName: true, primaryMobile: true } },
+        client: {
+          select: {
+            id: true,
+            clientCode: true,
+            companyName: true,
+            ownerName: true,
+            primaryMobile: true,
+            whatsappNumber: true,
+            status: true,
+            businessCategory: true,
+            notes: true,
+            interactions: {
+              orderBy: { interactionDate: 'desc' },
+              take: 6,
+              select: { id: true, type: true, subject: true, outcome: true, interactionDate: true },
+            },
+          },
+        },
         assignedTo: { select: { id: true, fullName: true } },
       },
     });

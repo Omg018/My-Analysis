@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Phone, Mail, MapPin, CheckCircle2, Printer, Upload } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, MapPin, CheckCircle2, Printer, Upload, MessageCircle, CalendarCheck } from 'lucide-react';
 import { apiRequest, fileUrl } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { parseMapCoords, parseCoordsPair, haversineKm, resolveMapInput, LatLng } from '../utils/mapCoords';
 import { geocodeAddress, reverseGeocode } from '../utils/geocode';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { PrintDocumentModal, PrintDocumentPayload } from '../components/print/PrintDocumentModal';
+import { WhatsAppFollowUpModal, QuickFollowUpTrackerModal } from '../components/crm/WhatsAppFollowUpModal';
 
 export function ClientDetailPage() {
   const { id } = useParams();
@@ -16,6 +17,8 @@ export function ClientDetailPage() {
   const [printDoc, setPrintDoc] = useState<PrintDocumentPayload | null>(null);
   const [mapLink, setMapLink] = useState('');
   const [showPinPicker, setShowPinPicker] = useState(false);
+  const [waOpen, setWaOpen] = useState(false);
+  const [trackOpen, setTrackOpen] = useState(false);
   const [geocodedClient, setGeocodedClient] = useState<LatLng | null>(null);
   const [geocodedOffice, setGeocodedOffice] = useState<LatLng | null>(null);
 
@@ -275,6 +278,18 @@ export function ClientDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setWaOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+          >
+            <MessageCircle className="w-4 h-4" /> WhatsApp
+          </button>
+          <button
+            onClick={() => setTrackOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold"
+          >
+            <CalendarCheck className="w-4 h-4" /> Track Follow-up
+          </button>
           {client.isLead && (
             <button onClick={handleConvert} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">
               <CheckCircle2 className="w-4 h-4" /> Confirm Conversion
@@ -561,6 +576,18 @@ export function ClientDetailPage() {
       )}
 
       <PrintDocumentModal doc={printDoc} onClose={() => setPrintDoc(null)} />
+
+      <WhatsAppFollowUpModal
+        target={waOpen ? client : null}
+        onClose={() => setWaOpen(false)}
+        onLogged={load}
+      />
+
+      <QuickFollowUpTrackerModal
+        target={trackOpen ? client : null}
+        onClose={() => setTrackOpen(false)}
+        onLogged={load}
+      />
     </div>
   );
 }
